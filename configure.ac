@@ -1594,6 +1594,7 @@ else
     gtk_save_libs="$LIBS"
     LIBS="$CUPS_LIBS"
     AC_CHECK_FUNCS(httpGetAuthString)
+    AC_CHECK_FUNCS(httpConnect2 httpReconnect2)
     LIBS="$gtk_save_libs"
   fi
 fi
