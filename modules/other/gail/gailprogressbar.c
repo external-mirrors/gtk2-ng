@@ -125,7 +125,17 @@ gail_progress_bar_get_current_value (AtkValue   *obj,
      */
     return;
 
-  atk_value_get_current_value (ATK_VALUE (progress_bar->adjustment), value);
+  {
+    GtkAdjustment *adjustment;
+
+    adjustment = GAIL_ADJUSTMENT (progress_bar->adjustment)->adjustment;
+    if (adjustment == NULL)
+      return;
+
+    memset (value, 0, sizeof (GValue));
+    g_value_init (value, G_TYPE_DOUBLE);
+    g_value_set_double (value, adjustment->value);
+  }
 }
 
 static void
@@ -143,7 +153,17 @@ gail_progress_bar_get_maximum_value (AtkValue   *obj,
      */
     return;
 
-  atk_value_get_maximum_value (ATK_VALUE (progress_bar->adjustment), value);
+  {
+    GtkAdjustment *adjustment;
+
+    adjustment = GAIL_ADJUSTMENT (progress_bar->adjustment)->adjustment;
+    if (adjustment == NULL)
+      return;
+
+    memset (value, 0, sizeof (GValue));
+    g_value_init (value, G_TYPE_DOUBLE);
+    g_value_set_double (value, adjustment->upper);
+  }
 }
 
 static void
@@ -161,7 +181,17 @@ gail_progress_bar_get_minimum_value (AtkValue    *obj,
      */
     return;
 
-  atk_value_get_minimum_value (ATK_VALUE (progress_bar->adjustment), value);
+  {
+    GtkAdjustment *adjustment;
+
+    adjustment = GAIL_ADJUSTMENT (progress_bar->adjustment)->adjustment;
+    if (adjustment == NULL)
+      return;
+
+    memset (value, 0, sizeof (GValue));
+    g_value_init (value, G_TYPE_DOUBLE);
+    g_value_set_double (value, adjustment->lower);
+  }
 }
 
 static void
