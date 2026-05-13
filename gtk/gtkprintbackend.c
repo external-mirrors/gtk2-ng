@@ -349,6 +349,9 @@ gtk_print_backend_load_modules (void)
 
 G_DEFINE_TYPE_WITH_PRIVATE (GtkPrintBackend, gtk_print_backend, G_TYPE_OBJECT)
 
+#define GTK_PRINT_BACKEND_CAN_STORE_AUTH_INFO_KEY "gtk-print-backend-can-store-auth-info"
+#define GTK_PRINT_BACKEND_STORE_AUTH_INFO_KEY     "gtk-print-backend-store-auth-info"
+
 static void                 fallback_printer_request_details       (GtkPrinter          *printer);
 static gboolean             fallback_printer_mark_conflicts        (GtkPrinter          *printer,
 								    GtkPrinterOptionSet *options);
@@ -691,6 +694,17 @@ store_entry (GtkEntry  *entry,
 }
 
 static void
+store_auth_info_toggled (GtkToggleButton *button,
+                         gpointer         user_data)
+{
+  GtkPrintBackend *backend = GTK_PRINT_BACKEND (user_data);
+
+  g_object_set_data (G_OBJECT (backend),
+                     GTK_PRINT_BACKEND_STORE_AUTH_INFO_KEY,
+                     GINT_TO_POINTER (gtk_toggle_button_get_active (button)));
+}
+
+static void
 password_dialog_response (GtkWidget       *dialog,
                           gint             response_id,
                           GtkPrintBackend *backend)
@@ -729,7 +743,7 @@ request_password (GtkPrintBackend  *backend,
                   const gchar      *prompt)
 {
   GtkPrintBackendPrivate *priv = backend->priv;
-  GtkWidget *dialog, *box, *main_box, *label, *icon, *vbox, *entry;
+  GtkWidget *dialog, *box, *main_box, *label, *icon, *vbox, *entry, *chkbtn;
   GtkWidget *focus = NULL;
   gchar     *markup;
   gint       length;
@@ -742,6 +756,10 @@ request_password (GtkPrintBackend  *backend,
   priv->auth_info_required = g_strdupv (ai_required);
   length = g_strv_length (ai_required);
   priv->auth_info = g_new0 (gchar *, length + 1);
+
+  g_object_set_data (G_OBJECT (backend),
+                     GTK_PRINT_BACKEND_STORE_AUTH_INFO_KEY,
+                     GINT_TO_POINTER (FALSE));
 
   dialog = gtk_dialog_new_with_buttons ( _("Authentication"), NULL, GTK_DIALOG_MODAL,
                                          GTK_STOCK_CANCEL, GTK_RESPONSE_CANCEL,
@@ -808,6 +826,17 @@ request_password (GtkPrintBackend  *backend,
           g_signal_connect (entry, "changed",
                             G_CALLBACK (store_entry), &(priv->auth_info[i]));
         }
+    }
+
+  if (g_object_get_data (G_OBJECT (backend),
+                         GTK_PRINT_BACKEND_CAN_STORE_AUTH_INFO_KEY))
+    {
+      chkbtn = gtk_check_button_new_with_mnemonic (_("_Remember password"));
+      gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (chkbtn), FALSE);
+      gtk_box_pack_start (GTK_BOX (vbox), chkbtn, FALSE, FALSE, 6);
+      g_signal_connect (chkbtn, "toggled",
+                        G_CALLBACK (store_auth_info_toggled),
+                        backend);
     }
 
   if (focus != NULL)
