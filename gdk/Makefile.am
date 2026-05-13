@@ -307,6 +307,7 @@ win32_introspection_files = \
 	win32/gdkvisual-win32.c \
 	win32/gdkwin32.h \
 	win32/gdkwin32id.c \
+	win32/gdkwin32keys.h \
 	win32/gdkwindow-win32.c \
 	win32/gdkwindow-win32.h
 
