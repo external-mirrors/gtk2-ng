@@ -23,11 +23,15 @@ test_value_get_current_int (AtkValue *obj)
   return (gint) value;
 #else
   GValue value = G_VALUE_INIT;
+  gint result;
 
   atk_value_get_current_value (obj, &value);
   g_return_val_if_fail (G_VALUE_HOLDS_INT (&value), 0);
 
-  return g_value_get_int (&value);
+  result = g_value_get_int (&value);
+  g_value_unset (&value);
+
+  return result;
 #endif
 }
 
@@ -48,11 +52,15 @@ test_value_get_minimum_int (AtkValue *obj)
   return value;
 #else
   GValue value = G_VALUE_INIT;
+  gint result;
 
   atk_value_get_minimum_value (obj, &value);
   g_return_val_if_fail (G_VALUE_HOLDS_INT (&value), 0);
 
-  return g_value_get_int (&value);
+  result = g_value_get_int (&value);
+  g_value_unset (&value);
+
+  return result;
 #endif
 }
 
@@ -73,11 +81,15 @@ test_value_get_maximum_int (AtkValue *obj)
   return value;
 #else
   GValue value = G_VALUE_INIT;
+  gint result;
 
   atk_value_get_maximum_value (obj, &value);
   g_return_val_if_fail (G_VALUE_HOLDS_INT (&value), 0);
 
-  return g_value_get_int (&value);
+  result = g_value_get_int (&value);
+  g_value_unset (&value);
+
+  return result;
 #endif
 }
 
