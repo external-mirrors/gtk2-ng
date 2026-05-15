@@ -251,7 +251,7 @@ gail_misc_layout_get_run_attributes (AtkAttributeSet *attrib_set,
   if ((pango_string = (PangoAttrString*) pango_attr_iterator_get (iter,
                                    PANGO_ATTR_FAMILY)) != NULL)
     {
-      value = g_strdup_printf("%s", pango_string->value);
+      value = g_strdup (pango_string->value);
       attrib_set = gail_misc_add_attribute (attrib_set,
                                             ATK_TEXT_ATTR_FAMILY_NAME,
                                             value);
