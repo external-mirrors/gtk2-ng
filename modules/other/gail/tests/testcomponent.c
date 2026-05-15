@@ -16,11 +16,11 @@ static void _check_position (AtkObject *obj)
     return;
 
   atk_component_get_extents (ATK_COMPONENT(obj), &x, &y, &width, &height, ATK_XY_SCREEN);
-  atk_component_get_position (ATK_COMPONENT(obj), &x1, &y1, ATK_XY_SCREEN );
+  atk_component_get_extents (ATK_COMPONENT(obj), &x1, &y1, NULL, NULL, ATK_XY_SCREEN);
   atk_component_get_size (ATK_COMPONENT(obj), &width1, &height1);
   if ((x1 !=  x) || (y1 != y))
   {
-    g_print ("atk_component_get_extents and atk_get_position give different"
+    g_print ("Repeated atk_component_get_extents calls give different"
              "  values: %d,%d %d,%d\n", x, y, x1, y1);
   }
   if ((width1 !=  width) || (height1 != height))
@@ -29,7 +29,7 @@ static void _check_position (AtkObject *obj)
              "  values: %d,%d %d,%d\n", width, height, width1, height1);
   }
 
-  atk_component_get_position (ATK_COMPONENT(obj), &x1, &y1, ATK_XY_SCREEN);
+  atk_component_get_extents (ATK_COMPONENT(obj), &x1, &y1, NULL, NULL, ATK_XY_SCREEN);
   g_print ("Object Type: %s\n", g_type_name (G_OBJECT_TYPE (obj)));
   g_print ("Object at %d, %d on screen\n", x1, y1);
   g_print ("Object at %d, %d, size: %d, %d\n", x, y, width, height);

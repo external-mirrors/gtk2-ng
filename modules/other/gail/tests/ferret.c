@@ -1512,9 +1512,10 @@ _button_watcher (GSignalInvocationHint *ihint,
           event = (GdkEventButton *) gp;
           aobject = gtk_widget_get_accessible (widget);
           aobject_x = aobject_y = 0;
-          atk_component_get_position (ATK_COMPONENT (aobject),
-                                      &aobject_x, &aobject_y,
-                                      ATK_XY_WINDOW);
+          atk_component_get_extents (ATK_COMPONENT (aobject),
+                                    &aobject_x, &aobject_y,
+                                    NULL, NULL,
+                                    ATK_XY_WINDOW);
           x = aobject_x + (gint) event->x;
           y = aobject_y + (gint) event->y;
           child = atk_component_ref_accessible_at_point (ATK_COMPONENT (aobject),
