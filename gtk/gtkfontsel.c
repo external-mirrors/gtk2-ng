@@ -842,9 +842,7 @@ gtk_font_selection_select_font (GtkTreeSelection *selection,
 {
   GtkFontSelection *fontsel = GTK_FONT_SELECTION (data);
 
-  gtk_font_selection_schedule_selection (fontsel,
-                                         font_selection_font_timeout_quark (),
-                                         gtk_font_selection_real_select_font);
+  gtk_font_selection_real_select_font (fontsel);
 }
 
 static int
