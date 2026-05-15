@@ -103,7 +103,7 @@ gail_pixmap_get_image_position (AtkImage       *obj,
                                 gint           *y,
                                 AtkCoordType   coord_type)
 {
-  atk_component_get_position (ATK_COMPONENT (obj), x, y, coord_type);
+  atk_component_get_extents (ATK_COMPONENT (obj), x, y, NULL, NULL, coord_type);
 }
 
 static void
