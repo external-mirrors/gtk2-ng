@@ -467,7 +467,7 @@ gail_notebook_page_get_extents (AtkComponent *component,
       child = atk_object_ref_accessible_child (ATK_OBJECT (component), 0);
       gail_return_if_fail (child);
 
-      atk_component_get_position (ATK_COMPONENT (child), x, y, coord_type);
+      atk_component_get_extents (ATK_COMPONENT (child), x, y, NULL, NULL, coord_type);
       g_object_unref (child);
     }
   else
