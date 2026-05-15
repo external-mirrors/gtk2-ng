@@ -252,14 +252,16 @@ gail_paned_get_range (AtkValue *obj)
 
 static void
 gail_paned_set_value (AtkValue *obj,
-                      gdouble   new_value)
+                      gdouble   value)
 {
   GtkWidget *widget;
+  gint new_value;
 
   widget = GTK_ACCESSIBLE (obj)->widget;
   if (widget == NULL)
     return;
 
-  gtk_paned_set_position (GTK_PANED (widget), (gint) new_value);
+  new_value = (gint) value;
+  gtk_paned_set_position (GTK_PANED (widget), new_value);
 }
 #endif
