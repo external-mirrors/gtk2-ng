@@ -159,4 +159,3 @@ EXTRA_DIST += version.xml.in
 # working when the top-level test target descends into the documentation
 # reference directories.
 test:
-

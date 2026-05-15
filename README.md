@@ -131,7 +131,7 @@ emerge --ask --oneshot media-libs/freetype x11-libs/pango
 ```
 
 ## How to Contribute
-Join the main discussion here:  
+Join the main discussion here:
 https://devuanusers.com/thread-gtk2-revival-thread--80
 
 Test apps, report issues, submit patches!

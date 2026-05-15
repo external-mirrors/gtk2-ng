@@ -548,7 +548,7 @@ gtk_clipboard_set_contents (GtkClipboard         *clipboard,
 		clipboard_add_owner_notify (clipboard);
 	    }
 
- 	}
+        }
 
       clipboard->get_func = get_func;
       clipboard->clear_func = clear_func;
@@ -1758,11 +1758,11 @@ gtk_clipboard_wait_for_targets (GtkClipboard  *clipboard,
       clipboard->n_cached_targets != -1)
     {
       if (n_targets)
- 	*n_targets = clipboard->n_cached_targets;
+        *n_targets = clipboard->n_cached_targets;
 
       if (targets)
- 	*targets = _gtk_memdup2 (clipboard->cached_targets,
- 			     clipboard->n_cached_targets * sizeof (GdkAtom));
+        *targets = _gtk_memdup2 (clipboard->cached_targets,
+                             clipboard->n_cached_targets * sizeof (GdkAtom));
 
        return TRUE;
     }
@@ -1783,11 +1783,11 @@ gtk_clipboard_wait_for_targets (GtkClipboard  *clipboard,
       result = gtk_selection_data_get_targets (data, &tmp_targets, &tmp_n_targets);
 
       if (gdk_display_supports_selection_notification (gtk_clipboard_get_display (clipboard)))
- 	{
- 	  clipboard->n_cached_targets = tmp_n_targets;
- 	  clipboard->cached_targets = _gtk_memdup2 (tmp_targets,
- 						tmp_n_targets * sizeof (GdkAtom));
- 	}
+        {
+          clipboard->n_cached_targets = tmp_n_targets;
+          clipboard->cached_targets = _gtk_memdup2 (tmp_targets,
+                                                tmp_n_targets * sizeof (GdkAtom));
+        }
 
       if (n_targets)
  	*n_targets = tmp_n_targets;

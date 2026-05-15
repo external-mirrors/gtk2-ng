@@ -86,12 +86,12 @@ struct _GtkRecentChooserIface
    * Methods
    */
   gboolean          (* set_current_uri)    (GtkRecentChooser  *chooser,
-  					    const gchar       *uri,
-  					    GError           **error);
+                                           const gchar       *uri,
+                                           GError           **error);
   gchar *           (* get_current_uri)    (GtkRecentChooser  *chooser);
   gboolean          (* select_uri)         (GtkRecentChooser  *chooser,
-  					    const gchar       *uri,
-  					    GError           **error);
+                                           const gchar       *uri,
+                                           GError           **error);
   void              (* unselect_uri)       (GtkRecentChooser  *chooser,
                                             const gchar       *uri);
   void              (* select_all)         (GtkRecentChooser  *chooser);
@@ -99,14 +99,14 @@ struct _GtkRecentChooserIface
   GList *           (* get_items)          (GtkRecentChooser  *chooser);
   GtkRecentManager *(* get_recent_manager) (GtkRecentChooser  *chooser);
   void              (* add_filter)         (GtkRecentChooser  *chooser,
-  					    GtkRecentFilter   *filter);
+                                           GtkRecentFilter   *filter);
   void              (* remove_filter)      (GtkRecentChooser  *chooser,
-  					    GtkRecentFilter   *filter);
+                                           GtkRecentFilter   *filter);
   GSList *          (* list_filters)       (GtkRecentChooser  *chooser);
   void              (* set_sort_func)      (GtkRecentChooser  *chooser,
-  					    GtkRecentSortFunc  sort_func,
-  					    gpointer           sort_data,
-  					    GDestroyNotify     data_destroy);
+                                           GtkRecentSortFunc  sort_func,
+                                           gpointer           sort_data,
+                                           GDestroyNotify     data_destroy);
 
   /*
    * Signals
@@ -176,8 +176,8 @@ gchar **       gtk_recent_chooser_get_uris         (GtkRecentChooser  *chooser,
 /*
  * Filters
  */
-void 		 gtk_recent_chooser_add_filter    (GtkRecentChooser *chooser,
-			 			   GtkRecentFilter  *filter);
+void            gtk_recent_chooser_add_filter    (GtkRecentChooser *chooser,
+                                                  GtkRecentFilter  *filter);
 void 		 gtk_recent_chooser_remove_filter (GtkRecentChooser *chooser,
 						   GtkRecentFilter  *filter);
 GSList * 	 gtk_recent_chooser_list_filters  (GtkRecentChooser *chooser);

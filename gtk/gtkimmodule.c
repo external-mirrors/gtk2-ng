@@ -79,7 +79,7 @@ struct _GtkIMModule
   GModule *library;
 
   void          (*list)   (const GtkIMContextInfo ***contexts,
- 		           guint                    *n_contexts);
+                          guint                    *n_contexts);
   void          (*init)   (GTypeModule              *module);
   void          (*exit)   (void);
   GtkIMContext *(*create) (const gchar              *context_id);
@@ -827,7 +827,7 @@ lookup_immodule (gchar **immodules_list)
 	  gboolean found;
 	  gchar *context_id;
 	  found = g_hash_table_lookup_extended (contexts_hash, *immodules_list,
-                                      		(gpointer *) &context_id, NULL);
+                                               (gpointer *) &context_id, NULL);
 	  if (found)
 	    return context_id;
 	}
@@ -886,7 +886,7 @@ _gtk_im_module_get_default_context_id (GdkWindow *client_window)
           g_strfreev(immodules);
           g_free (tmp);
 
-       	  if (context_id)
+          if (context_id)
             return context_id;
         }
     }

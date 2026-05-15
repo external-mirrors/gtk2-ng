@@ -39,4 +39,3 @@ include $(top_srcdir)/gtk-doc.make
 # working when the top-level test target descends into the documentation
 # reference directories.
 test:
-

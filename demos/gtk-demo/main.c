@@ -992,11 +992,11 @@ main (int argc, char **argv)
                               NULL);
   gtk_text_buffer_create_tag (source_buffer, "preprocessor",
 			      "style", PANGO_STYLE_OBLIQUE,
- 			      "foreground", "burlywood4",
+                              "foreground", "burlywood4",
                               NULL);
   gtk_text_buffer_create_tag (source_buffer, "function",
 			      "weight", PANGO_WEIGHT_BOLD,
- 			      "foreground", "DarkGoldenrod4",
+                              "foreground", "DarkGoldenrod4",
                               NULL);
   g_object_unref (source_buffer);
 

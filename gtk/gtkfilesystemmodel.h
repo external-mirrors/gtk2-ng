@@ -92,7 +92,7 @@ void                _gtk_file_system_model_set_filter       (GtkFileSystemModel 
 						             GtkFileFilter      *filter);
 
 void                _gtk_file_system_model_add_editable    (GtkFileSystemModel *model,
-		  				     	     GtkTreeIter        *iter);
+                                                            GtkTreeIter        *iter);
 void                _gtk_file_system_model_remove_editable (GtkFileSystemModel *model);
 
 G_END_DECLS

@@ -391,4 +391,3 @@ dist-hook-local: $(BUILT_EXTRA_DIST)
 # working when the top-level test target descends into the documentation
 # reference directories.
 test:
-
