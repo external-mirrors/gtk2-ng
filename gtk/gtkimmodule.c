@@ -316,14 +316,17 @@ add_builtin_module (const gchar             *module_name,
  * Keep these helpers local to avoid depending on deprecated Pango parser
  * utilities while preserving the old gtk.immodules parser semantics.
  */
-#if !defined(HAVE_FLOCKFILE) && !defined(HAVE__LOCK_FILE)
-#define flockfile(f) (void)1
-#define funlockfile(f) (void)1
-#define getc_unlocked(f) getc(f)
-#elif !defined(HAVE_FLOCKFILE) && defined(HAVE__LOCK_FILE)
+#if !defined(HAVE_FLOCKFILE) && \
+    defined(HAVE__LOCK_FILE) && \
+    defined(HAVE__UNLOCK_FILE) && \
+    defined(HAVE__GETC_NOLOCK)
 #define flockfile(f) _lock_file(f)
 #define funlockfile(f) _unlock_file(f)
 #define getc_unlocked(f) _getc_nolock(f)
+#elif !defined(HAVE_FLOCKFILE)
+#define flockfile(f) (void)1
+#define funlockfile(f) (void)1
+#define getc_unlocked(f) getc(f)
 #endif
 
 static gboolean
