@@ -845,13 +845,26 @@ gtk_font_selection_select_font (GtkTreeSelection *selection,
   gtk_font_selection_real_select_font (fontsel);
 }
 
-static int
-cmp_families (const void *a, const void *b)
+typedef struct
 {
-  const char *a_name = pango_font_family_get_name (*(PangoFontFamily **)a);
-  const char *b_name = pango_font_family_get_name (*(PangoFontFamily **)b);
+  PangoFontFamily *family;
+  const gchar     *name;
+  gchar           *collate_key;
+} FontFamilySortInfo;
 
-  return g_utf8_collate (a_name, b_name);
+static int
+cmp_families (const void *a,
+              const void *b)
+{
+  const FontFamilySortInfo *family_a = a;
+  const FontFamilySortInfo *family_b = b;
+  gint result;
+
+  result = strcmp (family_a->collate_key, family_b->collate_key);
+  if (result != 0)
+    return result;
+
+  return g_strcmp0 (family_a->name, family_b->name);
 }
 
 static void
@@ -859,6 +872,7 @@ gtk_font_selection_show_available_fonts (GtkFontSelection *fontsel)
 {
   GtkListStore *model;
   PangoFontFamily **families;
+  FontFamilySortInfo *sorted_families;
   PangoFontFamily *match_family = NULL;
   gint n_families, i;
   GtkTreeIter match_row;
@@ -866,26 +880,37 @@ gtk_font_selection_show_available_fonts (GtkFontSelection *fontsel)
   model = GTK_LIST_STORE (gtk_tree_view_get_model (GTK_TREE_VIEW (fontsel->family_list)));
 
   pango_context_list_families (gtk_widget_get_pango_context (GTK_WIDGET (fontsel)),
-			       &families, &n_families);
-  qsort (families, n_families, sizeof (PangoFontFamily *), cmp_families);
+                               &families, &n_families);
+
+  sorted_families = g_new (FontFamilySortInfo, n_families);
+  for (i = 0; i < n_families; i++)
+    {
+      const gchar *name = pango_font_family_get_name (families[i]);
+
+      sorted_families[i].family = families[i];
+      sorted_families[i].name = name;
+      sorted_families[i].collate_key = g_utf8_collate_key (name ? name : "", -1);
+    }
+
+  qsort (sorted_families, n_families, sizeof (FontFamilySortInfo), cmp_families);
 
   gtk_list_store_clear (model);
 
-  for (i=0; i<n_families; i++)
+  for (i = 0; i < n_families; i++)
     {
-      const gchar *name = pango_font_family_get_name (families[i]);
+      const gchar *name = sorted_families[i].name;
       GtkTreeIter iter;
 
       gtk_list_store_insert_with_values (model, &iter, -1,
-                                         FAMILY_COLUMN, families[i],
+                                         FAMILY_COLUMN, sorted_families[i].family,
                                          FAMILY_NAME_COLUMN, name,
                                          -1);
 
       if (i == 0 || !g_ascii_strcasecmp (name, "sans"))
-	{
-	  match_family = families[i];
-	  match_row = iter;
-	}
+        {
+          match_family = sorted_families[i].family;
+          match_row = iter;
+        }
     }
 
   gtk_font_selection_ref_family (fontsel, match_family);
@@ -894,10 +919,14 @@ gtk_font_selection_show_available_fonts (GtkFontSelection *fontsel)
       set_cursor_to_iter (GTK_TREE_VIEW (fontsel->family_list), &match_row);
 #ifdef INCLUDE_FONT_ENTRIES
       gtk_entry_set_text (GTK_ENTRY (fontsel->font_entry),
-			  pango_font_family_get_name (match_family));
+                          pango_font_family_get_name (match_family));
 #endif /* INCLUDE_FONT_ENTRIES */
     }
 
+  for (i = 0; i < n_families; i++)
+    g_free (sorted_families[i].collate_key);
+
+  g_free (sorted_families);
   g_free (families);
 }
 
