@@ -688,8 +688,7 @@ gtk_calendar_init (GtkCalendar *calendar)
 #else
   static const char *month_format = NULL;
   char buffer[255];
-  GDateTime *tmp_dt;
-  gchar *tmp_str;
+  time_t tmp_time;
 #endif
   GtkCalendarPrivate *priv;
   gchar *year_before;
@@ -710,15 +709,9 @@ gtk_calendar_init (GtkCalendar *calendar)
     for (i=0; i<7; i++)
       {
 #ifndef G_OS_WIN32
-        tmp_dt = g_date_time_new_utc (2001, 1, i + 1, 12, 0, 0.0);
-        if (tmp_dt)
-          {
-            tmp_str = g_date_time_format (tmp_dt, "%a");
-            default_abbreviated_dayname[i] = tmp_str ? tmp_str : g_strdup ("");
-            g_date_time_unref (tmp_dt);
-          }
-        else
-          default_abbreviated_dayname[i] = g_strdup ("");
+        tmp_time = (i + 3) * 86400;
+        strftime (buffer, sizeof (buffer), "%a", gmtime (&tmp_time));
+        default_abbreviated_dayname[i] = g_locale_to_utf8 (buffer, -1, NULL, NULL, NULL);
 #else
         if (!GetLocaleInfoW (GetThreadLocale (), LOCALE_SABBREVDAYNAME1 + (i+6)%7,
                              wbuffer, G_N_ELEMENTS (wbuffer)))
@@ -732,30 +725,21 @@ gtk_calendar_init (GtkCalendar *calendar)
     for (i=0; i<12; i++)
       {
 #ifndef G_OS_WIN32
-        tmp_dt = g_date_time_new_utc (2001, i + 1, 1, 12, 0, 0.0);
+        tmp_time = i * 2764800;
         if (G_UNLIKELY (month_format == NULL))
           {
             buffer[0] = '\0';
             month_format = "%OB";
-            tmp_str = tmp_dt ? g_date_time_format (tmp_dt, month_format) : NULL;
-            if (tmp_str)
-              {
-                g_strlcpy (buffer, tmp_str, sizeof (buffer));
-                g_free (tmp_str);
-              }
+            strftime (buffer, sizeof (buffer), month_format, gmtime (&tmp_time));
 
+            /* "%OB" is not supported in Linux with glibc < 2.27 */
             if (!strcmp (buffer, "%OB") || !strcmp (buffer, "OB") || !strcmp (buffer, ""))
               month_format = "%B";
           }
-
-        if (tmp_dt)
-          {
-            tmp_str = g_date_time_format (tmp_dt, month_format);
-            default_monthname[i] = tmp_str ? tmp_str : g_strdup ("");
-            g_date_time_unref (tmp_dt);
-          }
         else
-          default_monthname[i] = g_strdup ("");
+          strftime (buffer, sizeof (buffer), month_format, gmtime (&tmp_time));
+
+        default_monthname[i] = g_locale_to_utf8 (buffer, -1, NULL, NULL, NULL);
 #else
         if (!GetLocaleInfoW (GetThreadLocale (), LOCALE_SMONTHNAME1 + i,
                              wbuffer, G_N_ELEMENTS (wbuffer)))
