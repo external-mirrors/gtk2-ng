@@ -718,6 +718,48 @@ fi
 saved_cflags="$CFLAGS"
 saved_ldflags="$LDFLAGS"
 
+# Help GNU ld find indirect shared-library dependencies from custom
+# library prefixes. This is useful for musl/cross/custom-prefix builds
+# where a directly linked .so is found through -L, but its DT_NEEDED
+# libraries from the same prefix are not in the default linker search path.
+case "$host_os" in
+  linux*)
+    GTK_RPATH_LINK_FLAGS=
+    gtk_next_is_libdir=no
+
+    for gtk_ldflag in $LDFLAGS; do
+      if test "x$gtk_next_is_libdir" = xyes; then
+        gtk_libdir="$gtk_ldflag"
+        gtk_next_is_libdir=no
+      else
+        case $gtk_ldflag in
+          -L)
+            gtk_next_is_libdir=yes
+            continue
+            ;;
+          -L*)
+            gtk_libdir=`echo "$gtk_ldflag" | sed 's/^-L//'`
+            ;;
+          *)
+            continue
+            ;;
+        esac
+      fi
+
+      case " $GTK_RPATH_LINK_FLAGS " in
+        *" -Wl,-rpath-link,$gtk_libdir "*)
+          ;;
+        *)
+          GTK_RPATH_LINK_FLAGS="$GTK_RPATH_LINK_FLAGS -Wl,-rpath-link,$gtk_libdir"
+          ;;
+      esac
+    done
+
+    LDFLAGS="$LDFLAGS $GTK_RPATH_LINK_FLAGS"
+    ;;
+esac
+
+
 
 # Checks for header files.
 # Checks for typedefs, structures, and compiler characteristics.
@@ -1392,7 +1434,7 @@ CFLAGS="$CFLAGS $PANGO_CFLAGS"
 if $PKG_CONFIG --uninstalled $PANGO_PACKAGES; then
         :
 else
-	gtk_save_LIBS="$LIBS"
+        gtk_save_LIBS="$LIBS"
         LIBS="$PANGO_LIBS $LIBS"
         AC_LINK_IFELSE(
           [AC_LANG_CALL([], [pango_context_new])],
