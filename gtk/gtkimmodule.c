@@ -358,6 +358,8 @@ gtk_im_module_scan_string (const char **pos,
       g_free (tmp);
       g_free (tmp2);
     }
+  else
+    return FALSE;
 
   q++;
   *pos = q;
