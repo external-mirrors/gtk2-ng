@@ -60,6 +60,11 @@
 #include "gtkprintercups.h"
 
 #include "gtkcupsutils.h"
+#include "gtkcupssecretsutils.h"
+
+#define GTK_PRINT_BACKEND_CAN_STORE_AUTH_INFO_KEY "gtk-print-backend-can-store-auth-info"
+#define GTK_PRINT_BACKEND_STORE_AUTH_INFO_KEY     "gtk-print-backend-store-auth-info"
+#define GTK_PRINT_BACKEND_AUTH_PRINTER_URI_KEY    "gtk-print-backend-auth-printer-uri"
 
 
 typedef struct _GtkPrintBackendCupsClass GtkPrintBackendCupsClass;
@@ -144,6 +149,9 @@ struct _GtkPrintBackendCups
   GHashTable *auth;
   gchar      *username;
   gboolean    authentication_lock;
+
+  gboolean    secrets_service_available;
+  guint       secrets_service_watch_id;
 #ifdef HAVE_CUPS_API_1_6
   GDBusConnection *dbus_connection;
   gchar           *avahi_default_printer;
@@ -213,6 +221,14 @@ static cairo_surface_t *    cups_printer_create_cairo_surface      (GtkPrinter  
 static void                 gtk_print_backend_cups_set_password    (GtkPrintBackend                   *backend,
                                                                     gchar                            **auth_info_required,
                                                                     gchar                            **auth_info);
+static void                 secrets_service_appeared                (GDBusConnection                   *connection,
+                                                                     const gchar                       *name,
+                                                                     const gchar                       *name_owner,
+                                                                     gpointer                           user_data);
+static void                 secrets_service_vanished                (GDBusConnection                   *connection,
+                                                                     const gchar                       *name,
+                                                                     gpointer                           user_data);
+
 
 void                        overwrite_and_free                      (gpointer                          data);
 static gboolean             is_address_local                        (const gchar                      *address);
@@ -768,6 +784,27 @@ void overwrite_and_free (gpointer data)
 }
 
 static void
+secrets_service_appeared (GDBusConnection *connection,
+                          const gchar     *name,
+                          const gchar     *name_owner,
+                          gpointer         user_data)
+{
+  GtkPrintBackendCups *cups_backend = GTK_PRINT_BACKEND_CUPS (user_data);
+
+  cups_backend->secrets_service_available = TRUE;
+}
+
+static void
+secrets_service_vanished (GDBusConnection *connection,
+                          const gchar     *name,
+                          gpointer         user_data)
+{
+  GtkPrintBackendCups *cups_backend = GTK_PRINT_BACKEND_CUPS (user_data);
+
+  cups_backend->secrets_service_available = FALSE;
+}
+
+static void
 gtk_print_backend_cups_init (GtkPrintBackendCups *backend_cups)
 {
 #ifdef HAVE_CUPS_API_1_6
@@ -783,6 +820,11 @@ gtk_print_backend_cups_init (GtkPrintBackendCups *backend_cups)
   backend_cups->requests = NULL;
   backend_cups->auth = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, overwrite_and_free);
   backend_cups->authentication_lock = FALSE;
+  backend_cups->secrets_service_available = FALSE;
+  backend_cups->secrets_service_watch_id =
+    gtk_cups_secrets_service_watch (secrets_service_appeared,
+                                    secrets_service_vanished,
+                                    backend_cups);
 
   backend_cups->covers = NULL;
   backend_cups->number_of_covers = 0;
@@ -851,6 +893,12 @@ gtk_print_backend_cups_dispose (GObject *object)
             g_print ("CUPS Backend: %s\n", G_STRFUNC));
 
   backend_cups = GTK_PRINT_BACKEND_CUPS (object);
+
+  if (backend_cups->secrets_service_watch_id != 0)
+    {
+      g_bus_unwatch_name (backend_cups->secrets_service_watch_id);
+      backend_cups->secrets_service_watch_id = 0;
+    }
 
   if (backend_cups->list_printers_poll > 0)
     g_source_remove (backend_cups->list_printers_poll);
@@ -956,7 +1004,7 @@ gtk_print_backend_cups_set_password (GtkPrintBackend  *backend,
   GtkPrintBackendCups *cups_backend = GTK_PRINT_BACKEND_CUPS (backend);
   GList *l;
   char   dispatch_hostname[HTTP_MAX_URI];
-  gchar *key;
+  gchar *key = NULL;
   gchar *username = NULL;
   gchar *hostname = NULL;
   gchar *password = NULL;
@@ -978,15 +1026,27 @@ gtk_print_backend_cups_set_password (GtkPrintBackend  *backend,
 
   if (hostname != NULL && username != NULL && password != NULL)
     {
+      const gchar *printer_uri;
+      gboolean store_auth_info;
+
       key = g_strconcat (username, "@", hostname, NULL);
       g_hash_table_insert (cups_backend->auth, key, g_strdup (password));
+
+      printer_uri = g_object_get_data (G_OBJECT (backend),
+                                       GTK_PRINT_BACKEND_AUTH_PRINTER_URI_KEY);
+      store_auth_info = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (backend),
+                                                            GTK_PRINT_BACKEND_STORE_AUTH_INFO_KEY));
+
+      if (store_auth_info && cups_backend->secrets_service_available && printer_uri != NULL)
+        gtk_cups_secrets_service_store (auth_info, auth_info_required, printer_uri);
     }
 
   g_free (cups_backend->username);
   cups_backend->username = g_strdup (username);
 
-  GTK_NOTE (PRINTING,
-            g_print ("CUPS backend: storing password for %s\n", key));
+  if (key != NULL)
+    GTK_NOTE (PRINTING,
+              g_print ("CUPS backend: storing password for %s\n", key));
 
   for (l = cups_backend->requests; l; l = l->next)
     {
@@ -1129,6 +1189,14 @@ request_password (gpointer data)
         }
 
       g_free (printer_name);
+
+      g_object_set_data (G_OBJECT (dispatch->backend),
+                         GTK_PRINT_BACKEND_CAN_STORE_AUTH_INFO_KEY,
+                         GINT_TO_POINTER (dispatch->backend->secrets_service_available));
+      g_object_set_data_full (G_OBJECT (dispatch->backend),
+                              GTK_PRINT_BACKEND_AUTH_PRINTER_URI_KEY,
+                              g_strdup (printer_uri),
+                              g_free);
 
       g_signal_emit_by_name (dispatch->backend, "request-password",
                              auth_info_required, auth_info_default, auth_info_display, auth_info_visible, prompt);

@@ -2242,6 +2242,51 @@ gdk_rgb_convert_8880_br (GdkRgbInfo *image_info, GdkImage *image,
     }
 }
 
+static void
+gdk_rgb_convert_0AAA_br (GdkRgbInfo *image_info, GdkImage *image,
+                         gint x0, gint y0, gint width, gint height,
+                         const guchar *buf, int rowstride,
+                         gint x_align, gint y_align, GdkRgbCmap *cmap)
+{
+  int y, w;
+  guchar *obuf, *p;
+  gint bpl;
+  const guchar *bptr, *bp2;
+  guchar r, g, b;
+
+  bptr = buf;
+  bpl = image->bpl;
+  obuf = ((guchar *) image->mem) + y0 * bpl + x0 * 4;
+
+  for (y = 0; y < height; y++)
+    {
+      bp2 = bptr;
+      p = obuf;
+      w = width;
+
+      while (w--)
+        {
+          r = *bp2++;
+          g = *bp2++;
+          b = *bp2++;
+
+          /* Since the R, G and B channels are coded in a char, we
+           * replicate the two most significant bits to the two least
+           * significant ones.
+           */
+          *((guint32 *) p) = 0x3 << 30 |
+                             b << 22 | (b >> 6) << 20 |
+                             g << 12 | (g >> 6) << 10 |
+                             r << 2  | (r >> 6);
+
+          p += 4;
+        }
+
+      bptr += rowstride;
+      obuf += bpl;
+    }
+}
+
 /* Generic truecolor/directcolor conversion function. Slow, but these
    are oddball modes. */
 static void
@@ -3195,6 +3240,11 @@ gdk_rgb_select_conv (GdkRgbInfo *image_info)
 #endif
     }
 #endif
+  else if (bpp == 32 && (depth == 30 || depth == 32) &&
+		   vtype == GDK_VISUAL_TRUE_COLOR &&
+		   (red_mask == 0x3ff && green_mask == 0xffc00 &&
+			blue_mask == 0x3ff00000 && byte_order == GDK_LSB_FIRST))
+	conv = gdk_rgb_convert_0AAA_br;
   else if (vtype == GDK_VISUAL_TRUE_COLOR && byte_order == GDK_LSB_FIRST)
     {
       conv = gdk_rgb_convert_truecolor_lsb;
