@@ -1230,7 +1230,7 @@ gtk_file_system_model_query_done (GObject *     object,
   GtkFileSystemModel *model = data; /* only a valid pointer if not cancelled */
   GFile *file = G_FILE (object);
   GFileInfo *info;
-  guint id;
+  gboolean file_known;
 
   info = g_file_query_info_finish (file, res, NULL);
   if (info == NULL)
@@ -1238,10 +1238,12 @@ gtk_file_system_model_query_done (GObject *     object,
 
   gdk_threads_enter ();
 
+  file_known = node_get_for_file (model, file) != 0;
+
   _gtk_file_system_model_update_file (model, file, info);
 
-  id = node_get_for_file (model, file);
-  gtk_file_system_model_sort_node (model, id);
+  if (file_known)
+    gtk_file_system_model_sort (model);
 
   g_object_unref (info);
 
