@@ -3937,6 +3937,7 @@ popup_menu_detach_cb (GtkWidget *attach_widget,
 
   impl->browse_files_popup_menu = NULL;
   impl->browse_files_popup_menu_add_shortcut_item = NULL;
+  impl->browse_files_popup_menu_copy_location_item = NULL;
   impl->browse_files_popup_menu_hidden_files_item = NULL;
 }
 
@@ -3946,6 +3947,73 @@ add_to_shortcuts_cb (GtkMenuItem           *item,
 		     GtkFileChooserDefault *impl)
 {
   bookmarks_add_selected_folder (impl);
+}
+
+struct copy_locations_closure
+{
+  GString *locations;
+  gboolean first;
+};
+
+static void
+copy_location_foreach_cb (GtkTreeModel *model,
+                          GtkTreePath  *path,
+                          GtkTreeIter  *iter,
+                          gpointer      data)
+{
+  struct copy_locations_closure *closure = data;
+  GFile *file;
+  gchar *location;
+
+  gtk_tree_model_get (model, iter,
+                      MODEL_COL_FILE, &file,
+                      -1);
+
+  if (file == NULL)
+    return;
+
+  location = g_file_get_path (file);
+
+  if (location == NULL)
+    location = g_file_get_uri (file);
+
+  if (location)
+    {
+      if (!closure->first)
+        g_string_append_c (closure->locations, '\n');
+
+      g_string_append (closure->locations, location);
+      closure->first = FALSE;
+      g_free (location);
+    }
+
+  g_object_unref (file);
+}
+
+/* Callback used when the "Copy Location" menu item is activated */
+static void
+copy_location_cb (GtkMenuItem           *item,
+                  GtkFileChooserDefault *impl)
+{
+  struct copy_locations_closure closure;
+
+  closure.locations = g_string_new (NULL);
+  closure.first = TRUE;
+
+  current_selection_selected_foreach (impl,
+                                      copy_location_foreach_cb,
+                                      &closure);
+
+  if (closure.locations->len > 0)
+    {
+      GtkClipboard *clipboard;
+
+      clipboard = gtk_clipboard_get_for_display (gtk_widget_get_display (impl->browse_files_current_view),
+                                                 GDK_SELECTION_CLIPBOARD);
+      gtk_clipboard_set_text (clipboard, closure.locations->str, -1);
+    }
+
+  g_string_free (closure.locations, TRUE);
 }
 
 /* Callback used when the "Show Hidden Files" menu item is toggled */
@@ -4297,6 +4365,16 @@ file_list_build_popup_menu (GtkFileChooserDefault *impl)
   gtk_widget_show (item);
   gtk_menu_shell_append (GTK_MENU_SHELL (impl->browse_files_popup_menu), item);
 
+
+  item = gtk_image_menu_item_new_with_mnemonic (_("_Copy Location"));
+  impl->browse_files_popup_menu_copy_location_item = item;
+  gtk_image_menu_item_set_image (GTK_IMAGE_MENU_ITEM (item),
+                                 gtk_image_new_from_stock (GTK_STOCK_COPY, GTK_ICON_SIZE_MENU));
+  g_signal_connect (item, "activate",
+                    G_CALLBACK (copy_location_cb), impl);
+  gtk_widget_show (item);
+  gtk_menu_shell_append (GTK_MENU_SHELL (impl->browse_files_popup_menu), item);
+
   item = gtk_separator_menu_item_new ();
   gtk_widget_show (item);
   gtk_menu_shell_append (GTK_MENU_SHELL (impl->browse_files_popup_menu), item);
@@ -4389,6 +4467,10 @@ file_list_update_popup_menu (GtkFileChooserDefault *impl)
   /* The sensitivity of the Add to Bookmarks item is set in
    * bookmarks_check_add_sensitivity()
    */
+
+  if (impl->browse_files_popup_menu_copy_location_item)
+    gtk_widget_set_sensitive (impl->browse_files_popup_menu_copy_location_item,
+                              current_selection_count_selected_rows (impl) > 0);
 
   /* 'Show Hidden Files' */
   g_signal_handlers_block_by_func (impl->browse_files_popup_menu_hidden_files_item,
@@ -4487,71 +4569,58 @@ popup_position_func (GtkMenu   *menu,
   *push_in = FALSE;
 }
 
-typedef enum
-{
-  BROWSE_FILES_WIDGET_TREE,
-  BROWSE_FILES_WIDGET_ICON
-} BrowseFilesWidgetKind;
-
 static gboolean
-browse_files_select_item_at_pos (GtkFileChooserDefault *impl,
-                                 BrowseFilesWidgetKind  widget_kind,
-                                 gint                   x,
-                                 gint                   y)
+browse_files_select_tree_item_at_pos (GtkFileChooserDefault *impl,
+                                       gint                   x,
+                                       gint                   y)
 {
+  GtkTreeView *tree_view;
+  GtkTreeSelection *selection;
   GtkTreePath *path;
 
-  switch (widget_kind)
+  tree_view = GTK_TREE_VIEW (impl->browse_files_tree_view);
+
+  if (!gtk_tree_view_get_path_at_pos (tree_view, x, y,
+                                      &path, NULL, NULL, NULL))
+    return FALSE;
+
+  selection = gtk_tree_view_get_selection (tree_view);
+
+  if (!gtk_tree_selection_path_is_selected (selection, path))
     {
-    case BROWSE_FILES_WIDGET_TREE:
-      {
-        GtkTreeView *tree_view;
-        GtkTreeSelection *selection;
-
-        tree_view = GTK_TREE_VIEW (impl->browse_files_tree_view);
-
-        if (!gtk_tree_view_get_path_at_pos (tree_view, x, y,
-                                            &path, NULL, NULL, NULL))
-          return FALSE;
-
-        selection = gtk_tree_view_get_selection (tree_view);
-
-        if (!gtk_tree_selection_path_is_selected (selection, path))
-          {
-            gtk_tree_selection_unselect_all (selection);
-            gtk_tree_selection_select_path (selection, path);
-          }
-
-        gtk_tree_view_set_cursor (tree_view, path, NULL, FALSE);
-        gtk_tree_path_free (path);
-
-        return TRUE;
-      }
-
-    case BROWSE_FILES_WIDGET_ICON:
-      {
-        GtkIconView *icon_view;
-
-        icon_view = GTK_ICON_VIEW (impl->browse_files_icon_view);
-        path = gtk_icon_view_get_path_at_pos (icon_view, x, y);
-
-        if (path == NULL)
-          return FALSE;
-
-        if (!gtk_icon_view_path_is_selected (icon_view, path))
-          {
-            gtk_icon_view_unselect_all (icon_view);
-            gtk_icon_view_select_path (icon_view, path);
-          }
-
-        gtk_icon_view_set_cursor (icon_view, path, NULL, FALSE);
-        gtk_tree_path_free (path);
-
-        return TRUE;
-      }
+      gtk_tree_selection_unselect_all (selection);
+      gtk_tree_selection_select_path (selection, path);
     }
 
-  return FALSE;
+  gtk_tree_path_free (path);
+
+  return TRUE;
+}
+
+static gboolean
+browse_files_select_icon_item_at_pos (GtkFileChooserDefault *impl,
+                                       gint                   x,
+                                       gint                   y)
+{
+  GtkIconView *icon_view;
+  GtkTreePath *path;
+
+  icon_view = GTK_ICON_VIEW (impl->browse_files_icon_view);
+  path = gtk_icon_view_get_path_at_pos (icon_view, x, y);
+
+  if (path == NULL)
+    return FALSE;
+
+  if (!gtk_icon_view_path_is_selected (icon_view, path))
+    {
+      gtk_icon_view_unselect_all (icon_view);
+      gtk_icon_view_select_path (icon_view, path);
+    }
+
+  gtk_icon_view_set_cursor (icon_view, path, NULL, FALSE);
+  gtk_tree_path_free (path);
+
+  return TRUE;
 }
 
 static gboolean
@@ -4559,19 +4628,17 @@ browse_files_select_clicked_item (GtkFileChooserDefault *impl,
                                   GtkWidget             *widget,
                                   GdkEventButton        *event)
 {
-  BrowseFilesWidgetKind widget_kind;
-
   if (widget == impl->browse_files_tree_view)
-    widget_kind = BROWSE_FILES_WIDGET_TREE;
-  else if (widget == impl->browse_files_icon_view)
-    widget_kind = BROWSE_FILES_WIDGET_ICON;
-  else
-    return FALSE;
+    return browse_files_select_tree_item_at_pos (impl,
+                                                 (gint) event->x,
+                                                 (gint) event->y);
 
-  return browse_files_select_item_at_pos (impl,
-                                          widget_kind,
-                                          (gint) event->x,
-                                          (gint) event->y);
+  if (widget == impl->browse_files_icon_view)
+    return browse_files_select_icon_item_at_pos (impl,
+                                                 (gint) event->x,
+                                                 (gint) event->y);
+
+  return FALSE;
 }
 
 static void
@@ -4620,11 +4687,12 @@ list_button_press_event_cb (GtkWidget             *widget,
   if (!_gtk_button_event_triggers_context_menu (event))
     return FALSE;
 
-  in_press = TRUE;
-  gtk_widget_event (widget, (GdkEvent *) event);
-  in_press = FALSE;
-
-  browse_files_select_clicked_item (impl, widget, event);
+  if (!browse_files_select_clicked_item (impl, widget, event))
+    {
+      in_press = TRUE;
+      gtk_widget_event (widget, (GdkEvent *) event);
+      in_press = FALSE;
+    }
 
   file_list_popup_menu (impl, event);
   return TRUE;
