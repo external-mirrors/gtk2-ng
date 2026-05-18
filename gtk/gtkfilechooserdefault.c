@@ -4487,6 +4487,93 @@ popup_position_func (GtkMenu   *menu,
   *push_in = FALSE;
 }
 
+typedef enum
+{
+  BROWSE_FILES_WIDGET_TREE,
+  BROWSE_FILES_WIDGET_ICON
+} BrowseFilesWidgetKind;
+
+static gboolean
+browse_files_select_item_at_pos (GtkFileChooserDefault *impl,
+                                 BrowseFilesWidgetKind  widget_kind,
+                                 gint                   x,
+                                 gint                   y)
+{
+  GtkTreePath *path;
+
+  switch (widget_kind)
+    {
+    case BROWSE_FILES_WIDGET_TREE:
+      {
+        GtkTreeView *tree_view;
+        GtkTreeSelection *selection;
+
+        tree_view = GTK_TREE_VIEW (impl->browse_files_tree_view);
+
+        if (!gtk_tree_view_get_path_at_pos (tree_view, x, y,
+                                            &path, NULL, NULL, NULL))
+          return FALSE;
+
+        selection = gtk_tree_view_get_selection (tree_view);
+
+        if (!gtk_tree_selection_path_is_selected (selection, path))
+          {
+            gtk_tree_selection_unselect_all (selection);
+            gtk_tree_selection_select_path (selection, path);
+          }
+
+        gtk_tree_view_set_cursor (tree_view, path, NULL, FALSE);
+        gtk_tree_path_free (path);
+
+        return TRUE;
+      }
+
+    case BROWSE_FILES_WIDGET_ICON:
+      {
+        GtkIconView *icon_view;
+
+        icon_view = GTK_ICON_VIEW (impl->browse_files_icon_view);
+        path = gtk_icon_view_get_path_at_pos (icon_view, x, y);
+
+        if (path == NULL)
+          return FALSE;
+
+        if (!gtk_icon_view_path_is_selected (icon_view, path))
+          {
+            gtk_icon_view_unselect_all (icon_view);
+            gtk_icon_view_select_path (icon_view, path);
+          }
+
+        gtk_icon_view_set_cursor (icon_view, path, NULL, FALSE);
+        gtk_tree_path_free (path);
+
+        return TRUE;
+      }
+    }
+
+  return FALSE;
+}
+
+static gboolean
+browse_files_select_clicked_item (GtkFileChooserDefault *impl,
+                                  GtkWidget             *widget,
+                                  GdkEventButton        *event)
+{
+  BrowseFilesWidgetKind widget_kind;
+
+  if (widget == impl->browse_files_tree_view)
+    widget_kind = BROWSE_FILES_WIDGET_TREE;
+  else if (widget == impl->browse_files_icon_view)
+    widget_kind = BROWSE_FILES_WIDGET_ICON;
+  else
+    return FALSE;
+
+  return browse_files_select_item_at_pos (impl,
+                                          widget_kind,
+                                          (gint) event->x,
+                                          (gint) event->y);
+}
+
 static void
 file_list_popup_menu (GtkFileChooserDefault *impl,
 		      GdkEventButton        *event)
@@ -4536,6 +4623,8 @@ list_button_press_event_cb (GtkWidget             *widget,
   in_press = TRUE;
   gtk_widget_event (widget, (GdkEvent *) event);
   in_press = FALSE;
+
+  browse_files_select_clicked_item (impl, widget, event);
 
   file_list_popup_menu (impl, event);
   return TRUE;
