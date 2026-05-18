@@ -139,7 +139,8 @@ typedef enum {
 
 typedef enum {
   VIEW_MODE_LIST,
-  VIEW_MODE_ICON
+  VIEW_MODE_ICON,
+  VIEW_MODE_COMPACT
 } ViewMode;
 
 typedef enum {
