@@ -65,6 +65,7 @@
 
 #define MODE_LIST_VIEW			"list-view"
 #define MODE_ICON_VIEW			"icon-view"
+#define MODE_COMPACT_VIEW              "compact-view"
 
 #define EQ(a, b) (g_ascii_strcasecmp ((a), (b)) == 0)
 
@@ -174,6 +175,8 @@ ensure_settings_read (GtkFileChooserSettings *settings)
         settings->view_mode = VIEW_MODE_LIST;
       else if (EQ (view_mode_str, MODE_ICON_VIEW))
         settings->view_mode = VIEW_MODE_ICON;
+      else if (EQ (view_mode_str, MODE_COMPACT_VIEW))
+        settings->view_mode = VIEW_MODE_COMPACT;
       else
         g_warning ("Unknown view mode '%s' encountered in filechooser settings",
 		   view_mode_str);
@@ -477,6 +480,8 @@ _gtk_file_chooser_settings_save (GtkFileChooserSettings *settings,
     view_mode_str = MODE_LIST_VIEW;
   else if (settings->view_mode == VIEW_MODE_ICON)
     view_mode_str = MODE_ICON_VIEW;
+  else if (settings->view_mode == VIEW_MODE_COMPACT)
+    view_mode_str = MODE_COMPACT_VIEW;
   else
     {
       g_assert_not_reached ();

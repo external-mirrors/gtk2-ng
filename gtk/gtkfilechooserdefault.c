@@ -286,6 +286,7 @@ static void     gtk_file_chooser_default_get_property (GObject               *ob
 						       GValue                *value,
 						       GParamSpec            *pspec);
 static void     gtk_file_chooser_default_dispose      (GObject               *object);
+static void     rename_clear_state                    (GtkFileChooserDefault *impl);
 static void     gtk_file_chooser_default_show_all       (GtkWidget             *widget);
 static void     gtk_file_chooser_default_realize        (GtkWidget             *widget);
 static void     gtk_file_chooser_default_map            (GtkWidget             *widget);
@@ -929,6 +930,21 @@ gtk_file_chooser_default_finalize (GObject *object)
 
   g_free (impl->preview_display_name);
 
+  if (impl->rename_idle)
+    {
+      g_source_destroy (impl->rename_idle);
+      impl->rename_idle = NULL;
+    }
+
+  if (impl->rename_file)
+    {
+      g_object_unref (impl->rename_file);
+      impl->rename_file = NULL;
+    }
+
+  g_free (impl->rename_new_text);
+  g_free (impl->rename_old_text);
+
   g_free (impl->edited_new_text);
 
   G_OBJECT_CLASS (_gtk_file_chooser_default_parent_class)->finalize (object);
@@ -1047,6 +1063,17 @@ error_creating_folder_dialog (GtkFileChooserDefault *impl,
   error_dialog (impl,
 		_("The folder could not be created"),
 		file, error);
+}
+
+/* Shows an error dialog about not being able to rename a file */
+static void
+error_renaming_file_dialog (GtkFileChooserDefault *impl,
+                            GFile                 *file,
+                            GError                *error)
+{
+  error_dialog (impl,
+                _("The file could not be renamed"),
+                file, error);
 }
 
 /* Shows an error about not being able to create a folder because a file with
@@ -2397,6 +2424,129 @@ add_idle_while_impl_is_alive (GtkFileChooserDefault *impl, GCallback callback)
   return source;
 }
 
+static GtkCellRenderer *
+file_list_get_name_renderer (GtkFileChooserDefault *impl)
+{
+  if (impl->view_mode == VIEW_MODE_LIST)
+    {
+      GList *renderers;
+      GList *l;
+      GtkCellRenderer *renderer = NULL;
+
+      if (impl->list_name_column == NULL)
+        return NULL;
+
+      renderers = gtk_cell_layout_get_cells (GTK_CELL_LAYOUT (impl->list_name_column));
+
+      for (l = renderers; l; l = l->next)
+        {
+          if (GTK_IS_CELL_RENDERER_TEXT (l->data))
+            {
+              renderer = GTK_CELL_RENDERER (l->data);
+              break;
+            }
+        }
+
+      g_list_free (renderers);
+      return renderer;
+    }
+
+  if (VIEW_MODE_USES_ICON_VIEW (impl->view_mode))
+    return impl->list_name_renderer;
+
+  return NULL;
+}
+
+static void
+rename_clear_state (GtkFileChooserDefault *impl)
+{
+  GtkCellRenderer *renderer;
+
+  if (impl->rename_idle)
+    {
+      g_source_destroy (impl->rename_idle);
+      impl->rename_idle = NULL;
+    }
+
+  if (impl->rename_file)
+    {
+      g_object_unref (impl->rename_file);
+      impl->rename_file = NULL;
+    }
+
+  g_free (impl->rename_new_text);
+  impl->rename_new_text = NULL;
+
+  g_free (impl->rename_old_text);
+  impl->rename_old_text = NULL;
+
+  renderer = file_list_get_name_renderer (impl);
+  if (renderer)
+    g_object_set (renderer, "editable", FALSE, NULL);
+}
+
+static gboolean
+rename_idle_cb (GtkFileChooserDefault *impl)
+{
+  GFile *file;
+  gchar *new_text;
+  gchar *old_text;
+  GtkCellRenderer *renderer;
+
+  GDK_THREADS_ENTER ();
+
+  g_source_destroy (impl->rename_idle);
+  impl->rename_idle = NULL;
+
+  file = impl->rename_file;
+  impl->rename_file = NULL;
+
+  new_text = impl->rename_new_text;
+  impl->rename_new_text = NULL;
+
+  old_text = impl->rename_old_text;
+  impl->rename_old_text = NULL;
+
+  renderer = file_list_get_name_renderer (impl);
+  if (renderer)
+    g_object_set (renderer, "editable", FALSE, NULL);
+
+  if (file && new_text && *new_text &&
+      g_strcmp0 (new_text, old_text) != 0)
+    {
+      GError *error = NULL;
+      GFile *renamed;
+
+      renamed = g_file_set_display_name (file, new_text, NULL, &error);
+
+      if (renamed)
+        g_object_unref (renamed);
+      else
+        error_renaming_file_dialog (impl, file, error);
+    }
+
+  if (file)
+    g_object_unref (file);
+
+  g_free (new_text);
+  g_free (old_text);
+
+  GDK_THREADS_LEAVE ();
+
+  return FALSE;
+}
+
+static void
+queue_rename_idle (GtkFileChooserDefault *impl,
+                   const gchar           *new_text)
+{
+  if (!impl->rename_idle)
+    impl->rename_idle = add_idle_while_impl_is_alive (impl, G_CALLBACK (rename_idle_cb));
+
+  g_free (impl->rename_new_text);
+  impl->rename_new_text = g_strdup (new_text);
+}
+
 /* Idle handler for creating a new folder after editing its name cell, or for
  * canceling the editing.
  */
@@ -2464,14 +2614,18 @@ queue_edited_idle (GtkFileChooserDefault *impl,
 /* Callback used from the text cell renderer when the new folder is named */
 static void
 renderer_edited_cb (GtkCellRendererText   *cell_renderer_text,
-		    const gchar           *path,
-		    const gchar           *new_text,
-		    GtkFileChooserDefault *impl)
+                    const gchar           *path,
+                    const gchar           *new_text,
+                    GtkFileChooserDefault *impl)
 {
   /* work around bug #154921 */
   g_object_set (cell_renderer_text,
-		"mode", GTK_CELL_RENDERER_MODE_INERT, NULL);
-  queue_edited_idle (impl, new_text);
+                "mode", GTK_CELL_RENDERER_MODE_INERT, NULL);
+
+  if (impl->rename_file)
+    queue_rename_idle (impl, new_text);
+  else
+    queue_edited_idle (impl, new_text);
 }
 
 /* Callback used from the icon view text renderer to center editable text */
@@ -2490,12 +2644,16 @@ renderer_editing_started_cb (GtkCellRendererText   *cell_renderer_text,
  */
 static void
 renderer_editing_canceled_cb (GtkCellRendererText   *cell_renderer_text,
-			      GtkFileChooserDefault *impl)
+                              GtkFileChooserDefault *impl)
 {
   /* work around bug #154921 */
   g_object_set (cell_renderer_text,
-		"mode", GTK_CELL_RENDERER_MODE_INERT, NULL);
-  queue_edited_idle (impl, NULL);
+                "mode", GTK_CELL_RENDERER_MODE_INERT, NULL);
+
+  if (impl->rename_file)
+    rename_clear_state (impl);
+  else
+    queue_edited_idle (impl, NULL);
 }
 
 /* Creates the widgets for the filter combo box */
@@ -3945,7 +4103,112 @@ popup_menu_detach_cb (GtkWidget *attach_widget,
   impl->browse_files_popup_menu = NULL;
   impl->browse_files_popup_menu_add_shortcut_item = NULL;
   impl->browse_files_popup_menu_copy_location_item = NULL;
+  impl->browse_files_popup_menu_rename_item = NULL;
   impl->browse_files_popup_menu_hidden_files_item = NULL;
+}
+
+struct rename_selected_file_closure
+{
+  GFile *file;
+  GtkTreePath *path;
+  gchar *old_text;
+  guint count;
+};
+
+static void
+rename_selected_file_foreach_cb (GtkTreeModel *model,
+                                 GtkTreePath  *path,
+                                 GtkTreeIter  *iter,
+                                 gpointer      data)
+{
+  struct rename_selected_file_closure *closure = data;
+
+  closure->count++;
+
+  if (closure->count != 1)
+    return;
+
+  gtk_tree_model_get (model, iter,
+                      MODEL_COL_FILE, &closure->file,
+                      MODEL_COL_NAME, &closure->old_text,
+                      -1);
+  closure->path = gtk_tree_path_copy (path);
+}
+
+static void
+rename_selected_file (GtkFileChooserDefault *impl)
+{
+  struct rename_selected_file_closure closure;
+  GtkCellRenderer *renderer;
+
+  if (impl->operation_mode != OPERATION_MODE_BROWSE)
+    return;
+
+  if (current_selection_count_selected_rows (impl) != 1)
+    return;
+
+  closure.file = NULL;
+  closure.path = NULL;
+  closure.old_text = NULL;
+  closure.count = 0;
+
+  current_selection_selected_foreach (impl,
+                                      rename_selected_file_foreach_cb,
+                                      &closure);
+
+  if (closure.count != 1 || closure.file == NULL || closure.path == NULL)
+    {
+      if (closure.file)
+        g_object_unref (closure.file);
+      if (closure.path)
+        gtk_tree_path_free (closure.path);
+      g_free (closure.old_text);
+      return;
+    }
+
+  renderer = file_list_get_name_renderer (impl);
+  if (renderer == NULL)
+    {
+      g_object_unref (closure.file);
+      gtk_tree_path_free (closure.path);
+      g_free (closure.old_text);
+      return;
+    }
+
+  rename_clear_state (impl);
+  impl->rename_file = closure.file;
+  impl->rename_old_text = closure.old_text;
+
+  g_object_set (renderer, "editable", TRUE, NULL);
+
+  if (impl->view_mode == VIEW_MODE_LIST)
+    {
+      gtk_tree_view_scroll_to_cell (GTK_TREE_VIEW (impl->browse_files_tree_view),
+                                    closure.path, impl->list_name_column,
+                                    FALSE, 0.0, 0.0);
+      gtk_tree_view_set_cursor_on_cell (GTK_TREE_VIEW (impl->browse_files_tree_view),
+                                        closure.path,
+                                        impl->list_name_column,
+                                        renderer,
+                                        TRUE);
+      gtk_tree_path_free (closure.path);
+    }
+  else if (VIEW_MODE_USES_ICON_VIEW (impl->view_mode))
+    {
+      add_idle_to_edit_icon_view (impl, closure.path);
+    }
+  else
+    {
+      gtk_tree_path_free (closure.path);
+      g_assert_not_reached ();
+    }
+}
+
+static void
+rename_file_cb (GtkMenuItem           *item,
+                GtkFileChooserDefault *impl)
+{
+  rename_selected_file (impl);
 }
 
 /* Callback used when the "Add to Bookmarks" menu item is activated */
@@ -4382,6 +4645,15 @@ file_list_build_popup_menu (GtkFileChooserDefault *impl)
   gtk_widget_show (item);
   gtk_menu_shell_append (GTK_MENU_SHELL (impl->browse_files_popup_menu), item);
 
+  item = gtk_image_menu_item_new_with_mnemonic (_("_Rename..."));
+  impl->browse_files_popup_menu_rename_item = item;
+  gtk_image_menu_item_set_image (GTK_IMAGE_MENU_ITEM (item),
+                                 gtk_image_new_from_stock (GTK_STOCK_EDIT, GTK_ICON_SIZE_MENU));
+  g_signal_connect (item, "activate",
+                    G_CALLBACK (rename_file_cb), impl);
+  gtk_widget_show (item);
+  gtk_menu_shell_append (GTK_MENU_SHELL (impl->browse_files_popup_menu), item);
+
   item = gtk_separator_menu_item_new ();
   gtk_widget_show (item);
   gtk_menu_shell_append (GTK_MENU_SHELL (impl->browse_files_popup_menu), item);
@@ -4478,6 +4750,17 @@ file_list_update_popup_menu (GtkFileChooserDefault *impl)
   if (impl->browse_files_popup_menu_copy_location_item)
     gtk_widget_set_sensitive (impl->browse_files_popup_menu_copy_location_item,
                               current_selection_count_selected_rows (impl) > 0);
+
+  if (impl->browse_files_popup_menu_rename_item)
+    {
+      guint selected_count;
+
+      selected_count = current_selection_count_selected_rows (impl);
+
+      gtk_widget_set_sensitive (impl->browse_files_popup_menu_rename_item,
+                                impl->operation_mode == OPERATION_MODE_BROWSE &&
+                                selected_count == 1);
+    }
 
   /* 'Show Hidden Files' */
   g_signal_handlers_block_by_func (impl->browse_files_popup_menu_hidden_files_item,

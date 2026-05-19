@@ -184,6 +184,7 @@ struct _GtkFileChooserDefault
   GtkWidget *browse_files_popup_menu;
   GtkWidget *browse_files_popup_menu_add_shortcut_item;
   GtkWidget *browse_files_popup_menu_copy_location_item;
+  GtkWidget *browse_files_popup_menu_rename_item;
   GtkWidget *browse_files_popup_menu_hidden_files_item;
   GtkWidget *browse_files_popup_menu_size_column_item;
   GtkWidget *browse_files_popup_menu_sort_by_name_item;
@@ -295,6 +296,11 @@ struct _GtkFileChooserDefault
 
   GSource *edited_idle;
   char *edited_new_text;
+
+  GSource *rename_idle;
+  char *rename_new_text;
+  char *rename_old_text;
+  GFile *rename_file;
 
   gulong settings_signal_id;
   int list_view_icon_size;
