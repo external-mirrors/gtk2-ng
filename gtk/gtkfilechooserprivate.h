@@ -229,7 +229,11 @@ struct _GtkFileChooserDefault
   GtkWidget *preview_label;
   GtkWidget *preview_widget;
   GtkWidget *preview_panel;
+  GtkWidget *preview_panel_image;
+  GtkWidget *preview_panel_title_label;
   GtkWidget *preview_panel_info_label;
+  guint preview_panel_resize_timeout_id;
+  gint preview_panel_last_image_size;
   GtkWidget *extra_align;
   GtkWidget *extra_widget;
 

@@ -56,9 +56,10 @@ struct _GtkFileChooserSettings
   int geometry_width;
   int geometry_height;
 
-  guint settings_read    : 1;
-  guint show_hidden      : 1;
-  guint show_size_column : 1;
+  guint settings_read      : 1;
+  guint show_hidden        : 1;
+  guint show_preview_panel : 1;
+  guint show_size_column   : 1;
 };
 
 struct _GtkFileChooserSettingsClass
@@ -85,6 +86,10 @@ void _gtk_file_chooser_settings_set_icon_view_scale (GtkFileChooserSettings *set
 gboolean _gtk_file_chooser_settings_get_show_hidden (GtkFileChooserSettings *settings);
 void     _gtk_file_chooser_settings_set_show_hidden (GtkFileChooserSettings *settings,
 						     gboolean                show_hidden);
+
+gboolean _gtk_file_chooser_settings_get_show_preview_panel (GtkFileChooserSettings *settings);
+void     _gtk_file_chooser_settings_set_show_preview_panel (GtkFileChooserSettings *settings,
+                                                            gboolean                show_preview_panel);
 
 gboolean _gtk_file_chooser_settings_get_show_size_column (GtkFileChooserSettings *settings);
 void     _gtk_file_chooser_settings_set_show_size_column (GtkFileChooserSettings *settings,
