@@ -181,6 +181,12 @@ struct _GtkFileChooserDefault
   GtkWidget *browse_files_scrolled_window;
   GtkWidget *browse_files_current_view;
   GtkWidget *browse_files_icon_view;
+  GtkTreePath *icon_tooltip_path;
+  gchar *icon_tooltip_text;
+  gint icon_tooltip_width;
+  ViewMode icon_tooltip_view_mode;
+  OperationMode icon_tooltip_operation_mode;
+  guint icon_tooltip_visible : 1;
   GtkWidget *browse_files_popup_menu;
   GtkWidget *browse_files_popup_menu_add_shortcut_item;
   GtkWidget *browse_files_popup_menu_copy_location_item;
