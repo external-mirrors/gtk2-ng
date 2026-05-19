@@ -267,6 +267,7 @@ typedef enum {
 #define VIEW_MODE_USES_ICON_VIEW(mode) ((mode) == VIEW_MODE_ICON || (mode) == VIEW_MODE_COMPACT)
 
 #define PREVIEW_HBOX_SPACING 12
+#define PREVIEW_PANEL_WIDTH 240
 #define NUM_LINES 45
 #define NUM_CHARS 60
 
@@ -493,6 +494,7 @@ typedef struct {
   GtkTreeModelFilter parent;
 
   GtkFileChooserDefault *impl;
+
 } ShortcutsPaneModelFilter;
 
 typedef struct {
@@ -1181,24 +1183,33 @@ update_preview_widget_visibility (GtkFileChooserDefault *impl)
   if (impl->use_preview_label)
     {
       if (!impl->preview_label)
-	{
-	  impl->preview_label = gtk_label_new (impl->preview_display_name);
-	  gtk_box_pack_start (GTK_BOX (impl->preview_box), impl->preview_label, FALSE, FALSE, 0);
-	  gtk_box_reorder_child (GTK_BOX (impl->preview_box), impl->preview_label, 0);
-	  gtk_label_set_ellipsize (GTK_LABEL (impl->preview_label), PANGO_ELLIPSIZE_MIDDLE);
-	  gtk_widget_show (impl->preview_label);
-	}
+        {
+          impl->preview_label = gtk_label_new (impl->preview_display_name);
+          gtk_box_pack_start (GTK_BOX (impl->preview_box), impl->preview_label, FALSE, FALSE, 0);
+          gtk_box_reorder_child (GTK_BOX (impl->preview_box), impl->preview_label, 0);
+          gtk_label_set_ellipsize (GTK_LABEL (impl->preview_label), PANGO_ELLIPSIZE_MIDDLE);
+          gtk_widget_show (impl->preview_label);
+        }
     }
   else
     {
       if (impl->preview_label)
-	{
-	  gtk_widget_destroy (impl->preview_label);
-	  impl->preview_label = NULL;
-	}
+        {
+          gtk_widget_destroy (impl->preview_label);
+          impl->preview_label = NULL;
+        }
     }
 
-  if (impl->preview_widget_active && impl->preview_widget)
+  if (impl->preview_panel)
+    {
+      if (impl->preview_panel_active)
+        gtk_widget_show (impl->preview_panel);
+      else
+        gtk_widget_hide (impl->preview_panel);
+    }
+
+  if ((impl->preview_widget_active && impl->preview_widget) ||
+      (impl->preview_panel_active && impl->preview_panel))
     gtk_widget_show (impl->preview_box);
   else
     gtk_widget_hide (impl->preview_box);
@@ -4105,6 +4116,7 @@ popup_menu_detach_cb (GtkWidget *attach_widget,
   impl->browse_files_popup_menu_copy_location_item = NULL;
   impl->browse_files_popup_menu_rename_item = NULL;
   impl->browse_files_popup_menu_hidden_files_item = NULL;
+  impl->browse_files_popup_menu_preview_panel_item = NULL;
 }
 
 struct rename_selected_file_closure
@@ -4284,6 +4296,231 @@ copy_location_cb (GtkMenuItem           *item,
     }
 
   g_string_free (closure.locations, TRUE);
+}
+
+struct preview_panel_update_closure
+{
+  GFile *file;
+  GFileInfo *info;
+  guint count;
+};
+
+static void
+preview_panel_update_foreach_cb (GtkTreeModel *model,
+                                 GtkTreePath  *path,
+                                 GtkTreeIter  *iter,
+                                 gpointer      data)
+{
+  struct preview_panel_update_closure *closure = data;
+  GFileInfo *info;
+
+  closure->count++;
+
+  if (closure->count != 1)
+    return;
+
+  gtk_tree_model_get (model, iter,
+                      MODEL_COL_FILE, &closure->file,
+                      -1);
+
+  if (GTK_IS_FILE_SYSTEM_MODEL (model))
+    {
+      info = _gtk_file_system_model_get_info (GTK_FILE_SYSTEM_MODEL (model), iter);
+      if (info)
+        closure->info = g_file_info_dup (info);
+    }
+}
+
+static gchar *
+preview_panel_format_size (GFileInfo *info)
+{
+  if (info == NULL ||
+      g_file_info_get_file_type (info) == G_FILE_TYPE_DIRECTORY ||
+      !g_file_info_has_attribute (info, G_FILE_ATTRIBUTE_STANDARD_SIZE))
+    return g_strdup (_("Not calculated"));
+
+#if GLIB_CHECK_VERSION(2,30,0)
+  return g_format_size (g_file_info_get_size (info));
+#else
+  return g_format_size_for_display (g_file_info_get_size (info));
+#endif
+}
+
+static gchar *
+preview_panel_format_modified_time (GFileInfo *info)
+{
+  GDateTime *date_time;
+  gchar *formatted;
+  guint64 secs;
+
+  if (info == NULL ||
+      !g_file_info_has_attribute (info, G_FILE_ATTRIBUTE_TIME_MODIFIED))
+    return g_strdup (_("Unknown"));
+
+  secs = g_file_info_get_attribute_uint64 (info, G_FILE_ATTRIBUTE_TIME_MODIFIED);
+  if (secs == 0)
+    return g_strdup (_("Unknown"));
+
+  date_time = g_date_time_new_from_unix_local ((gint64) secs);
+  if (date_time == NULL)
+    return g_strdup (_("Unknown"));
+
+  formatted = g_date_time_format (date_time, "%c");
+  g_date_time_unref (date_time);
+
+  return formatted ? formatted : g_strdup (_("Unknown"));
+}
+
+static gchar *
+preview_panel_get_type_name (GFileInfo *info)
+{
+  const gchar *content_type;
+  gchar *description;
+
+  if (info == NULL)
+    return g_strdup (_("Unknown"));
+
+  if (g_file_info_get_file_type (info) == G_FILE_TYPE_DIRECTORY)
+    return g_strdup (_("Folder"));
+
+  content_type = g_file_info_get_content_type (info);
+  if (content_type == NULL)
+    return g_strdup (_("Unknown"));
+
+  description = g_content_type_get_description (content_type);
+  return description ? description : g_strdup (content_type);
+}
+
+static void
+update_preview_panel (GtkFileChooserDefault *impl)
+{
+  struct preview_panel_update_closure closure;
+  GFile *parent_file;
+  gchar *name;
+  gchar *location;
+  gchar *type_name;
+  gchar *size;
+  gchar *modified;
+  gchar *details;
+
+  if (!impl->preview_panel_info_label)
+    return;
+
+  if (!impl->preview_panel_active)
+    return;
+
+  closure.file = NULL;
+  closure.info = NULL;
+  closure.count = 0;
+
+  if (current_selection_count_selected_rows (impl) == 1)
+    current_selection_selected_foreach (impl,
+                                        preview_panel_update_foreach_cb,
+                                        &closure);
+
+  if (closure.count != 1 || closure.file == NULL)
+    {
+      gtk_label_set_text (GTK_LABEL (impl->preview_panel_info_label),
+                          _("No file selected"));
+
+      if (closure.file)
+        g_object_unref (closure.file);
+
+      if (closure.info)
+        g_object_unref (closure.info);
+
+      return;
+    }
+
+  if (closure.info && g_file_info_get_display_name (closure.info))
+    name = g_strdup (g_file_info_get_display_name (closure.info));
+  else
+    name = g_file_get_basename (closure.file);
+
+  parent_file = g_file_get_parent (closure.file);
+  if (parent_file)
+    {
+      location = g_file_get_parse_name (parent_file);
+      g_object_unref (parent_file);
+    }
+  else
+    location = g_file_get_parse_name (closure.file);
+
+  type_name = preview_panel_get_type_name (closure.info);
+  size = preview_panel_format_size (closure.info);
+  modified = preview_panel_format_modified_time (closure.info);
+
+  details = g_strdup_printf (_("Name: %s\nLocation: %s\nType: %s\nSize: %s\nModified: %s"),
+                             name ? name : _("Unknown"),
+                             location ? location : _("Unknown"),
+                             type_name ? type_name : _("Unknown"),
+                             size ? size : _("Unknown"),
+                             modified ? modified : _("Unknown"));
+
+  gtk_label_set_text (GTK_LABEL (impl->preview_panel_info_label), details);
+
+  g_free (details);
+  g_free (modified);
+  g_free (size);
+  g_free (type_name);
+  g_free (location);
+  g_free (name);
+
+  g_object_unref (closure.file);
+
+  if (closure.info)
+    g_object_unref (closure.info);
+}
+
+static void preview_panel_toggle_button_toggled_cb (GtkToggleButton       *button,
+                                                    GtkFileChooserDefault *impl);
+static void show_preview_panel_toggled_cb          (GtkCheckMenuItem      *item,
+                                                    GtkFileChooserDefault *impl);
+
+static void
+preview_panel_set_active (GtkFileChooserDefault *impl,
+                          gboolean               active)
+{
+  impl->preview_panel_active = active;
+
+  if (active)
+    update_preview_panel (impl);
+
+  update_preview_widget_visibility (impl);
+
+  if (impl->preview_panel_toggle_button)
+    {
+      g_signal_handlers_block_by_func (impl->preview_panel_toggle_button,
+                                       G_CALLBACK (preview_panel_toggle_button_toggled_cb), impl);
+      gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (impl->preview_panel_toggle_button),
+                                    active);
+      g_signal_handlers_unblock_by_func (impl->preview_panel_toggle_button,
+                                         G_CALLBACK (preview_panel_toggle_button_toggled_cb), impl);
+    }
+
+  if (impl->browse_files_popup_menu_preview_panel_item)
+    {
+      g_signal_handlers_block_by_func (impl->browse_files_popup_menu_preview_panel_item,
+                                       G_CALLBACK (show_preview_panel_toggled_cb), impl);
+      gtk_check_menu_item_set_active (GTK_CHECK_MENU_ITEM (impl->browse_files_popup_menu_preview_panel_item),
+                                      active);
+      g_signal_handlers_unblock_by_func (impl->browse_files_popup_menu_preview_panel_item,
+                                         G_CALLBACK (show_preview_panel_toggled_cb), impl);
+    }
+}
+
+static void
+preview_panel_toggle_button_toggled_cb (GtkToggleButton       *button,
+                                        GtkFileChooserDefault *impl)
+{
+  preview_panel_set_active (impl, gtk_toggle_button_get_active (button));
+}
+
+static void
+show_preview_panel_toggled_cb (GtkCheckMenuItem      *item,
+                               GtkFileChooserDefault *impl)
+{
+  preview_panel_set_active (impl, gtk_check_menu_item_get_active (item));
 }
 
 /* Callback used when the "Show Hidden Files" menu item is toggled */
@@ -4665,6 +4902,14 @@ file_list_build_popup_menu (GtkFileChooserDefault *impl)
   gtk_widget_show (item);
   gtk_menu_shell_append (GTK_MENU_SHELL (impl->browse_files_popup_menu), item);
 
+  item = gtk_check_menu_item_new_with_mnemonic (_("Show _Preview Panel"));
+  impl->browse_files_popup_menu_preview_panel_item = item;
+  g_signal_connect (item, "toggled",
+                    G_CALLBACK (show_preview_panel_toggled_cb), impl);
+  gtk_widget_show (item);
+  gtk_menu_shell_append (GTK_MENU_SHELL (impl->browse_files_popup_menu), item);
+
+
   if (impl->view_mode == VIEW_MODE_LIST)
     {
       item = gtk_check_menu_item_new_with_mnemonic (_("Show _Size Column"));
@@ -4765,6 +5010,17 @@ file_list_update_popup_menu (GtkFileChooserDefault *impl)
   /* 'Show Hidden Files' */
   g_signal_handlers_block_by_func (impl->browse_files_popup_menu_hidden_files_item,
 				   G_CALLBACK (show_hidden_toggled_cb), impl);
+
+  if (impl->browse_files_popup_menu_preview_panel_item)
+    {
+      g_signal_handlers_block_by_func (impl->browse_files_popup_menu_preview_panel_item,
+                                       G_CALLBACK (show_preview_panel_toggled_cb), impl);
+      gtk_check_menu_item_set_active (GTK_CHECK_MENU_ITEM (impl->browse_files_popup_menu_preview_panel_item),
+                                      impl->preview_panel_active);
+      g_signal_handlers_unblock_by_func (impl->browse_files_popup_menu_preview_panel_item,
+                                         G_CALLBACK (show_preview_panel_toggled_cb), impl);
+    }
+
   gtk_check_menu_item_set_active (GTK_CHECK_MENU_ITEM (impl->browse_files_popup_menu_hidden_files_item),
 				  impl->show_hidden);
   g_signal_handlers_unblock_by_func (impl->browse_files_popup_menu_hidden_files_item,
@@ -5435,22 +5691,39 @@ file_pane_create (GtkFileChooserDefault *impl,
   vbox = gtk_vbox_new (FALSE, 6);
   gtk_widget_show (vbox);
 
-  /* Box for lists and preview */
+  /* Paned box for file list and preview panel */
 
-  hbox = gtk_hbox_new (FALSE, PREVIEW_HBOX_SPACING);
+  hbox = gtk_hpaned_new ();
   gtk_box_pack_start (GTK_BOX (vbox), hbox, TRUE, TRUE, 0);
   gtk_widget_show (hbox);
 
   /* File list */
 
   widget = create_file_list (impl);
-  gtk_box_pack_start (GTK_BOX (hbox), widget, TRUE, TRUE, 0);
+  gtk_paned_pack1 (GTK_PANED (hbox), widget, TRUE, FALSE);
   gtk_size_group_add_widget (size_group, widget);
 
   /* Preview */
 
   impl->preview_box = gtk_vbox_new (FALSE, 12);
-  gtk_box_pack_start (GTK_BOX (hbox), impl->preview_box, FALSE, FALSE, 0);
+  gtk_widget_set_size_request (impl->preview_box, PREVIEW_PANEL_WIDTH, -1);
+  gtk_paned_pack2 (GTK_PANED (hbox), impl->preview_box, FALSE, FALSE);
+
+  impl->preview_panel = gtk_vbox_new (FALSE, 6);
+  gtk_widget_set_size_request (impl->preview_panel, PREVIEW_PANEL_WIDTH, -1);
+  impl->preview_panel_info_label = gtk_label_new (_("No file selected"));
+  gtk_widget_set_size_request (impl->preview_panel_info_label, PREVIEW_PANEL_WIDTH, -1);
+  gtk_misc_set_alignment (GTK_MISC (impl->preview_panel_info_label), 0.0, 0.0);
+  gtk_label_set_selectable (GTK_LABEL (impl->preview_panel_info_label), TRUE);
+  gtk_label_set_line_wrap (GTK_LABEL (impl->preview_panel_info_label), FALSE);
+  gtk_label_set_ellipsize (GTK_LABEL (impl->preview_panel_info_label), PANGO_ELLIPSIZE_MIDDLE);
+  gtk_box_pack_start (GTK_BOX (impl->preview_panel),
+                      impl->preview_panel_info_label, FALSE, FALSE, 0);
+  gtk_box_pack_start (GTK_BOX (impl->preview_box),
+                      impl->preview_panel, FALSE, FALSE, 0);
+  gtk_widget_show_all (impl->preview_panel);
+  gtk_widget_hide (impl->preview_panel);
+
   /* Don't show preview box initially */
 
   /* Filter combo */
@@ -6272,6 +6545,27 @@ icon_view_scale_create (GtkFileChooserDefault *impl)
 
 /* Creates a toggle button for the location entry. */
 static void
+preview_panel_toggle_button_create (GtkFileChooserDefault *impl)
+{
+  GtkWidget *image;
+  char *str;
+
+  impl->preview_panel_toggle_button = gtk_toggle_button_new ();
+  image = gtk_image_new_from_stock (GTK_STOCK_INFO, GTK_ICON_SIZE_BUTTON);
+  gtk_container_add (GTK_CONTAINER (impl->preview_panel_toggle_button), image);
+  gtk_widget_show (image);
+
+  g_signal_connect (impl->preview_panel_toggle_button, "toggled",
+                    G_CALLBACK (preview_panel_toggle_button_toggled_cb), impl);
+
+  str = _("Show Preview Panel");
+  gtk_widget_set_tooltip_text (impl->preview_panel_toggle_button, str);
+  atk_object_set_name (gtk_widget_get_accessible (impl->preview_panel_toggle_button), str);
+
+  gtk_widget_show (impl->preview_panel_toggle_button);
+}
+
+static void
 location_button_create (GtkFileChooserDefault *impl)
 {
   GtkWidget *image;
@@ -6416,6 +6710,10 @@ path_bar_widgets_create (GtkFileChooserDefault *impl)
 
   /* Icon view scale */
   icon_view_scale_create (impl);
+  preview_panel_toggle_button_create (impl);
+  gtk_size_group_add_widget (impl->browse_path_bar_size_group, impl->preview_panel_toggle_button);
+  gtk_box_pack_end (GTK_BOX (impl->browse_path_bar_hbox), impl->preview_panel_toggle_button, FALSE, FALSE, 0);
+
   gtk_box_pack_end (GTK_BOX (impl->browse_path_bar_hbox), impl->icon_view_scale_hbox, FALSE, FALSE, 0);
 
   /* Create Folder */
@@ -11379,6 +11677,9 @@ check_preview_change (GtkFileChooserDefault *impl)
 
       g_free (new_display_name);
     }
+
+
+  update_preview_panel (impl);
 }
 
 static void

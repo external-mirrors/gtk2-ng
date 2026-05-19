@@ -186,6 +186,7 @@ struct _GtkFileChooserDefault
   GtkWidget *browse_files_popup_menu_copy_location_item;
   GtkWidget *browse_files_popup_menu_rename_item;
   GtkWidget *browse_files_popup_menu_hidden_files_item;
+  GtkWidget *browse_files_popup_menu_preview_panel_item;
   GtkWidget *browse_files_popup_menu_size_column_item;
   GtkWidget *browse_files_popup_menu_sort_by_name_item;
   GtkWidget *browse_files_popup_menu_sort_by_size_item;
@@ -227,10 +228,13 @@ struct _GtkFileChooserDefault
   GtkWidget *preview_box;
   GtkWidget *preview_label;
   GtkWidget *preview_widget;
+  GtkWidget *preview_panel;
+  GtkWidget *preview_panel_info_label;
   GtkWidget *extra_align;
   GtkWidget *extra_widget;
 
   GtkWidget *view_mode_combo_box;
+  GtkWidget *preview_panel_toggle_button;
   GtkWidget *icon_view_scale_hbox;
   GtkWidget *icon_view_scale;
   GtkWidget *icon_view_scale_zoom_in_icon;
@@ -326,6 +330,7 @@ struct _GtkFileChooserDefault
 
   guint local_only : 1;
   guint preview_widget_active : 1;
+  guint preview_panel_active : 1;
   guint use_preview_label : 1;
   guint select_multiple : 1;
   guint show_hidden : 1;
