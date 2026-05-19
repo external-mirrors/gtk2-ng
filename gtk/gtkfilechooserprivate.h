@@ -187,6 +187,12 @@ struct _GtkFileChooserDefault
   ViewMode icon_tooltip_view_mode;
   OperationMode icon_tooltip_operation_mode;
   guint icon_tooltip_visible : 1;
+  GtkTreePath *list_tooltip_path;
+  GtkTreeModel *list_tooltip_model;
+  gchar *list_tooltip_text;
+  gint list_tooltip_width;
+  OperationMode list_tooltip_operation_mode;
+  guint list_tooltip_visible : 1;
   GtkWidget *browse_files_popup_menu;
   GtkWidget *browse_files_popup_menu_add_shortcut_item;
   GtkWidget *browse_files_popup_menu_copy_location_item;
