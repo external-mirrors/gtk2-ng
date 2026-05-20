@@ -4696,7 +4696,8 @@ update_preview_panel (GtkFileChooserDefault *impl)
   size = preview_panel_format_size (closure.info);
   modified = preview_panel_format_modified_time (closure.info);
 
-  details = g_strdup_printf (_("Type: %s\nSize: %s\nModified: %s\nLocation: %s"),
+  details = g_strdup_printf (_("Name:     %s\nType:     %s\nSize:     %s\nModified: %s\nLocation: %s"),
+                             name ? name : _("Unknown"),
                              type_name ? type_name : _("Unknown"),
                              size ? size : _("Unknown"),
                              modified ? modified : _("Unknown"),
