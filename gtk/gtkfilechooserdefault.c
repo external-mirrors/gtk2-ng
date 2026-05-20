@@ -884,6 +884,36 @@ pending_select_files_add (GtkFileChooserDefault *impl,
 }
 
 static void
+thumbnail_queue_clear (GtkFileChooserDefault *impl)
+{
+  if (impl->thumbnail_queue_idle_id)
+    {
+      g_source_remove (impl->thumbnail_queue_idle_id);
+      impl->thumbnail_queue_idle_id = 0;
+    }
+
+  if (impl->thumbnail_cancellable)
+    {
+      g_cancellable_cancel (impl->thumbnail_cancellable);
+      g_object_unref (impl->thumbnail_cancellable);
+      impl->thumbnail_cancellable = NULL;
+    }
+
+  g_slist_foreach (impl->thumbnail_queue, (GFunc) g_object_unref, NULL);
+  g_slist_free (impl->thumbnail_queue);
+  impl->thumbnail_queue = NULL;
+
+  if (impl->thumbnail_queued_files)
+    {
+      g_hash_table_destroy (impl->thumbnail_queued_files);
+      impl->thumbnail_queued_files = NULL;
+    }
+
+  impl->thumbnail_worker_running = FALSE;
+  impl->thumbnail_generation_serial++;
+}
+
+static void
 gtk_file_chooser_default_finalize (GObject *object)
 {
   GtkFileChooserDefault *impl = GTK_FILE_CHOOSER_DEFAULT (object);
@@ -901,6 +931,8 @@ gtk_file_chooser_default_finalize (GObject *object)
   impl->list_tooltip_text = NULL;
 
   icon_view_scale_remove_timeout (impl);
+
+  thumbnail_queue_clear (impl);
 
   if (impl->icon_tooltip_path)
     {
@@ -6884,6 +6916,8 @@ view_mode_set (GtkFileChooserDefault *impl, ViewMode view_mode)
   file_list_tooltip_cache_clear (impl);
   file_icon_view_tooltip_cache_clear (impl);
 
+  thumbnail_queue_clear (impl);
+
   impl->view_mode = view_mode;
   gtk_combo_box_set_active (GTK_COMBO_BOX (impl->view_mode_combo_box),
                             view_mode);
@@ -9786,6 +9820,8 @@ set_list_model (GtkFileChooserDefault *impl,
   g_assert (impl->current_folder != NULL);
 
   profile_start ("start", NULL);
+
+  thumbnail_queue_clear (impl);
 
   stop_loading_and_clear_list_model (impl, TRUE);
 
@@ -13523,6 +13559,8 @@ current_view_set_file_model (GtkFileChooserDefault *impl, GtkTreeModel *model)
 
   file_list_tooltip_cache_clear (impl);
   file_icon_view_tooltip_cache_clear (impl);
+
+  thumbnail_queue_clear (impl);
 
   impl->current_model = model;
 

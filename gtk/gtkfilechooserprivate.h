@@ -262,6 +262,17 @@ struct _GtkFileChooserDefault
   gint icon_view_scale_visible_overscan;
   ViewMode view_mode;
 
+  /* Visible-only thumbnail generation state.  Thumbnail workers are
+   * cancellable so changing folders or views never leaves stale decode work
+   * running for files that are no longer useful to the user.
+   */
+  GSList *thumbnail_queue;
+  GHashTable *thumbnail_queued_files;
+  GCancellable *thumbnail_cancellable;
+  guint thumbnail_queue_idle_id;
+  guint thumbnail_generation_serial;
+  guint thumbnail_worker_running : 1;
+
   GtkWidget *location_button;
   GtkWidget *location_entry_box;
   GtkWidget *location_label;
