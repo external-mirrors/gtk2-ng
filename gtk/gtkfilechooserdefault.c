@@ -20,6 +20,7 @@
  */
 
 #include "config.h"
+#include <glib/gstdio.h>
 
 #include "gdk/gdkkeysyms.h"
 #include "gtkalignment.h"
@@ -945,12 +946,58 @@ thumbnail_file_list_clear_pixbuf_caches (GtkFileChooserDefault *impl)
     gtk_widget_queue_draw (impl->browse_files_current_view);
 }
 
+static gint
+thumbnail_queue_get_icon_size (GtkFileChooserDefault *impl)
+{
+  gint icon_size;
+
+  if (impl->view_mode == VIEW_MODE_ICON)
+    {
+      icon_size = impl->icon_view_icon_size;
+      if (icon_size <= 0)
+        icon_size = FALLBACK_ICON_VIEW_ICON_SIZE;
+    }
+  else
+    {
+      icon_size = impl->list_view_icon_size;
+      if (icon_size <= 0)
+        icon_size = FALLBACK_LIST_VIEW_ICON_SIZE;
+    }
+
+  return MAX (1, icon_size);
+}
+
+#define FILECHOOSER_GENERATED_THUMBNAIL      "filechooser::generated-thumbnail"
+#define FILECHOOSER_GENERATED_THUMBNAIL_SIZE "filechooser::generated-thumbnail-size"
+
+/* First conservative limit.  It avoids surprising CPU/I/O spikes on older
+ * hardware while still covering typical camera and screenshot files.
+ */
+#define FILECHOOSER_THUMBNAIL_MAX_FILE_SIZE (20 * 1024 * 1024)
+
+typedef struct
+{
+  GtkFileChooserDefault *impl;
+  GFile *file;
+  GCancellable *cancellable;
+  guint generation_serial;
+  gint icon_size;
+  GdkPixbuf *pixbuf;
+  gchar *uri;
+  gchar *thumbnail_path;
+  gboolean failed;
+} ThumbnailJob;
+
 static gboolean
 thumbnail_queue_should_enqueue (GtkFileChooserDefault *impl,
                                 GFile                 *file,
                                 GFileInfo             *info)
 {
+  GObject *thumbnail;
   const gchar *content_type;
+  goffset size;
+  gint icon_size;
+  gint thumbnail_size;
 
   if (!impl->show_thumbnails)
     return FALSE;
@@ -967,8 +1014,23 @@ thumbnail_queue_should_enqueue (GtkFileChooserDefault *impl,
   if (g_file_info_get_attribute_boolean (info, G_FILE_ATTRIBUTE_THUMBNAILING_FAILED))
     return FALSE;
 
+  if (g_file_info_get_attribute_boolean (info, "filechooser::thumbnail_generation_failed"))
+    return FALSE;
+
+  icon_size = thumbnail_queue_get_icon_size (impl);
+  thumbnail_size = g_file_info_get_attribute_int32 (info,
+                                                    FILECHOOSER_GENERATED_THUMBNAIL_SIZE);
+  thumbnail = g_file_info_get_attribute_object (info,
+                                                FILECHOOSER_GENERATED_THUMBNAIL);
+  if (thumbnail && thumbnail_size == icon_size)
+    return FALSE;
+
   content_type = g_file_info_get_content_type (info);
   if (content_type == NULL || !g_str_has_prefix (content_type, "image/"))
+    return FALSE;
+
+  size = g_file_info_get_size (info);
+  if (size > FILECHOOSER_THUMBNAIL_MAX_FILE_SIZE)
     return FALSE;
 
   /* Keep the first implementation conservative: only local files can be
@@ -1014,7 +1076,239 @@ thumbnail_queue_pop_next (GtkFileChooserDefault *impl)
   return file;
 }
 
-static void thumbnail_queue_schedule (GtkFileChooserDefault *impl);
+static void     thumbnail_queue_schedule  (GtkFileChooserDefault *impl);
+static gboolean thumbnail_job_apply_cb    (gpointer               data);
+static gchar *
+thumbnail_cache_save_pixbuf (ThumbnailJob *job,
+                             const gchar  *source_path)
+{
+  GStatBuf st;
+  gchar *cache_dir;
+  gchar *hash;
+  gchar *basename;
+  gchar *thumbnail_path;
+  gchar *tmp_path;
+  gchar *mtime_str;
+  gchar *size_str;
+  gboolean saved;
+
+  if (job->pixbuf == NULL || job->uri == NULL || source_path == NULL)
+    return NULL;
+
+  if (g_stat (source_path, &st) != 0)
+    return NULL;
+
+  cache_dir = g_build_filename (g_get_user_cache_dir (),
+                                "thumbnails",
+                                "normal",
+                                NULL);
+
+  if (g_mkdir_with_parents (cache_dir, 0700) != 0)
+    {
+      g_free (cache_dir);
+      return NULL;
+    }
+
+  hash = g_compute_checksum_for_string (G_CHECKSUM_MD5, job->uri, -1);
+  basename = g_strconcat (hash, ".png", NULL);
+  thumbnail_path = g_build_filename (cache_dir, basename, NULL);
+  tmp_path = g_strdup_printf ("%s.%08x.tmp", thumbnail_path, g_random_int ());
+
+  mtime_str = g_strdup_printf ("%" G_GINT64_FORMAT, (gint64) st.st_mtime);
+  size_str = g_strdup_printf ("%" G_GINT64_FORMAT, (gint64) st.st_size);
+
+  saved = gdk_pixbuf_save (job->pixbuf,
+                           tmp_path,
+                           "png",
+                           NULL,
+                           "tEXt::Thumb::URI", job->uri,
+                           "tEXt::Thumb::MTime", mtime_str,
+                           "tEXt::Thumb::Size", size_str,
+                           "tEXt::Software", "gtk2-ng",
+                           NULL);
+
+  if (saved && g_rename (tmp_path, thumbnail_path) == 0)
+    {
+      g_free (cache_dir);
+      g_free (hash);
+      g_free (basename);
+      g_free (tmp_path);
+      g_free (mtime_str);
+      g_free (size_str);
+
+      return thumbnail_path;
+    }
+
+  g_remove (tmp_path);
+
+  g_free (cache_dir);
+  g_free (hash);
+  g_free (basename);
+  g_free (thumbnail_path);
+  g_free (tmp_path);
+  g_free (mtime_str);
+  g_free (size_str);
+
+  return NULL;
+}
+
+static gpointer thumbnail_worker_thread   (gpointer               data);
+
+static void
+thumbnail_job_free (ThumbnailJob *job)
+{
+  if (!job)
+    return;
+
+  if (job->pixbuf)
+    g_object_unref (job->pixbuf);
+
+  if (job->cancellable)
+    g_object_unref (job->cancellable);
+
+  g_free (job->thumbnail_path);
+  g_free (job->uri);
+
+  if (job->file)
+    g_object_unref (job->file);
+
+  if (job->impl)
+    g_object_unref (job->impl);
+
+  g_free (job);
+}
+
+static gboolean
+thumbnail_job_apply_cb (gpointer data)
+{
+  ThumbnailJob *job = data;
+  GtkFileChooserDefault *impl = job->impl;
+
+  if (!g_cancellable_is_cancelled (job->cancellable) &&
+      impl->show_thumbnails &&
+      job->generation_serial == impl->thumbnail_generation_serial &&
+      impl->current_model &&
+      GTK_IS_FILE_SYSTEM_MODEL (impl->current_model))
+    {
+      GtkFileSystemModel *model;
+      GtkTreeIter iter;
+
+      model = GTK_FILE_SYSTEM_MODEL (impl->current_model);
+
+      if (_gtk_file_system_model_get_iter_for_file (model, &iter, job->file))
+        {
+          GFileInfo *info;
+
+          info = g_file_info_dup (_gtk_file_system_model_get_info (model, &iter));
+
+          if (job->pixbuf)
+            {
+              g_file_info_set_attribute_object (info,
+                                                FILECHOOSER_GENERATED_THUMBNAIL,
+                                                G_OBJECT (job->pixbuf));
+              g_file_info_set_attribute_int32 (info,
+                                               FILECHOOSER_GENERATED_THUMBNAIL_SIZE,
+                                               job->icon_size);
+
+              if (job->thumbnail_path)
+                g_file_info_set_attribute_byte_string (info,
+                                                       G_FILE_ATTRIBUTE_THUMBNAIL_PATH,
+                                                       job->thumbnail_path);
+            }
+          else if (job->failed)
+            {
+              g_file_info_set_attribute_boolean (info,
+                                                 "filechooser::thumbnail_generation_failed",
+                                                 TRUE);
+            }
+
+          _gtk_file_system_model_update_file (model, job->file, info);
+          g_object_unref (info);
+        }
+    }
+
+  impl->thumbnail_worker_running = FALSE;
+
+  if (impl->thumbnail_queue)
+    thumbnail_queue_schedule (impl);
+
+  thumbnail_job_free (job);
+
+  return FALSE;
+}
+
+static gpointer
+thumbnail_worker_thread (gpointer data)
+{
+  ThumbnailJob *job = data;
+  gchar *path;
+
+  job->uri = g_file_get_uri (job->file);
+  path = g_file_get_path (job->file);
+
+  if (path && !g_cancellable_is_cancelled (job->cancellable))
+    {
+      job->pixbuf = gdk_pixbuf_new_from_file_at_scale (path,
+                                                       job->icon_size,
+                                                       job->icon_size,
+                                                       TRUE,
+                                                       NULL);
+      job->failed = job->pixbuf == NULL;
+
+      if (job->pixbuf)
+        job->thumbnail_path = thumbnail_cache_save_pixbuf (job, path);
+    }
+  else
+    {
+      job->failed = TRUE;
+    }
+
+  g_free (path);
+
+  gdk_threads_add_idle (thumbnail_job_apply_cb, job);
+
+  return NULL;
+}
+
+static gboolean
+thumbnail_worker_start (GtkFileChooserDefault *impl,
+                        GFile                 *file)
+{
+  ThumbnailJob *job;
+#if GLIB_CHECK_VERSION (2, 32, 0)
+  GThread *thread;
+#else
+  GError *error = NULL;
+#endif
+
+  if (!impl->thumbnail_cancellable)
+    return FALSE;
+
+  job = g_new0 (ThumbnailJob, 1);
+  job->impl = g_object_ref (impl);
+  job->file = file; /* takes ownership of the queue reference */
+  job->cancellable = g_object_ref (impl->thumbnail_cancellable);
+  job->generation_serial = impl->thumbnail_generation_serial;
+  job->icon_size = thumbnail_queue_get_icon_size (impl);
+
+#if GLIB_CHECK_VERSION (2, 32, 0)
+  thread = g_thread_new ("gtk-filechooser-thumbnail",
+                         thumbnail_worker_thread,
+                         job);
+  g_thread_unref (thread);
+#else
+  if (!g_thread_create (thumbnail_worker_thread, job, FALSE, &error))
+    {
+      if (error)
+        g_error_free (error);
+
+      thumbnail_job_free (job);
+      return FALSE;
+    }
+#endif
+
+  return TRUE;
+}
 
 static gboolean
 thumbnail_queue_idle_cb (gpointer data)
@@ -1037,17 +1331,14 @@ thumbnail_queue_idle_cb (gpointer data)
       return FALSE;
     }
 
-  /*
-   * Dummy worker stage: for now we only drain one queued file at a time.
-   * The real thumbnail generator will replace this point with background
-   * decoding and main-thread result application.
-   */
-  g_object_unref (file);
+  if (!thumbnail_worker_start (impl, file))
+    {
+      g_object_unref (file);
+      impl->thumbnail_worker_running = FALSE;
 
-  impl->thumbnail_worker_running = FALSE;
-
-  if (impl->thumbnail_queue)
-    thumbnail_queue_schedule (impl);
+      if (impl->thumbnail_queue)
+        thumbnail_queue_schedule (impl);
+    }
 
   return FALSE;
 }
@@ -9806,8 +10097,21 @@ file_system_model_render_icon (GtkFileChooserDefault *impl,
                                GFileInfo             *info,
                                gint                   icon_size)
 {
+  GObject *thumbnail;
+  gint thumbnail_size;
   GFileInfo *icon_info;
   GdkPixbuf *pixbuf;
+
+  if (impl->show_thumbnails && VIEW_MODE_USES_ICON_VIEW (impl->view_mode))
+    {
+      thumbnail = g_file_info_get_attribute_object (info,
+                                                    FILECHOOSER_GENERATED_THUMBNAIL);
+      thumbnail_size = g_file_info_get_attribute_int32 (info,
+                                                        FILECHOOSER_GENERATED_THUMBNAIL_SIZE);
+
+      if (thumbnail && GDK_IS_PIXBUF (thumbnail) && thumbnail_size == icon_size)
+        return GDK_PIXBUF (g_object_ref (thumbnail));
+    }
 
   if (impl->show_thumbnails ||
       !g_file_info_has_attribute (info, G_FILE_ATTRIBUTE_THUMBNAIL_PATH))
