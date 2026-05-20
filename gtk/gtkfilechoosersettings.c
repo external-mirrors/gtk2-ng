@@ -43,6 +43,7 @@
 #define ICON_VIEW_SCALE_KEY "IconViewScale"
 #define SHOW_HIDDEN_KEY		"ShowHidden"
 #define SHOW_PREVIEW_PANEL_KEY  "ShowPreviewPanel"
+#define SHOW_THUMBNAILS_KEY     "ShowThumbnails"
 #define SHOW_SIZE_COLUMN_KEY    "ShowSizeColumn"
 #define GEOMETRY_X_KEY		"GeometryX"
 #define GEOMETRY_Y_KEY		"GeometryY"
@@ -207,6 +208,15 @@ ensure_settings_read (GtkFileChooserSettings *settings)
   else
     settings->show_preview_panel = value != FALSE;
 
+  /* Show thumbnails */
+
+  value = g_key_file_get_boolean (key_file, SETTINGS_GROUP,
+                                  SHOW_THUMBNAILS_KEY, &error);
+  if (error)
+    warn_if_invalid_key_and_clear_error (SHOW_THUMBNAILS_KEY, &error);
+  else
+    settings->show_thumbnails = value != FALSE;
+
   /* Show size column */
 
   value = g_key_file_get_boolean (key_file, SETTINGS_GROUP,
@@ -301,6 +311,7 @@ _gtk_file_chooser_settings_init (GtkFileChooserSettings *settings)
   settings->sort_column = FILE_LIST_COL_NAME;
   settings->show_hidden = FALSE;
   settings->show_preview_panel = FALSE;
+  settings->show_thumbnails = TRUE;
   settings->show_size_column = TRUE;
   settings->geometry_x	    = -1;
   settings->geometry_y	    = -1;
@@ -383,6 +394,20 @@ _gtk_file_chooser_settings_set_show_preview_panel (GtkFileChooserSettings *setti
                                                    gboolean show_preview_panel)
 {
   settings->show_preview_panel = show_preview_panel != FALSE;
+}
+
+gboolean
+_gtk_file_chooser_settings_get_show_thumbnails (GtkFileChooserSettings *settings)
+{
+  ensure_settings_read (settings);
+  return settings->show_thumbnails;
+}
+
+void
+_gtk_file_chooser_settings_set_show_thumbnails (GtkFileChooserSettings *settings,
+                                                gboolean show_thumbnails)
+{
+  settings->show_thumbnails = show_thumbnails != FALSE;
 }
 
 void
@@ -577,6 +602,8 @@ _gtk_file_chooser_settings_save (GtkFileChooserSettings *settings,
 			  SHOW_HIDDEN_KEY, settings->show_hidden);
   g_key_file_set_boolean (key_file, SETTINGS_GROUP,
                           SHOW_PREVIEW_PANEL_KEY, settings->show_preview_panel);
+  g_key_file_set_boolean (key_file, SETTINGS_GROUP,
+                          SHOW_THUMBNAILS_KEY, settings->show_thumbnails);
   g_key_file_set_boolean (key_file, SETTINGS_GROUP,
 			  SHOW_SIZE_COLUMN_KEY, settings->show_size_column);
   g_key_file_set_integer (key_file, SETTINGS_GROUP,

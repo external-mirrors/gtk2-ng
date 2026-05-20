@@ -787,6 +787,7 @@ _gtk_file_chooser_default_init (GtkFileChooserDefault *impl)
   impl->use_preview_label = TRUE;
   impl->select_multiple = FALSE;
   impl->show_hidden = FALSE;
+  impl->show_thumbnails = TRUE;
   impl->show_size_column = TRUE;
   impl->list_view_icon_size = FALLBACK_LIST_VIEW_ICON_SIZE;
   impl->icon_view_icon_size = FALLBACK_ICON_VIEW_ICON_SIZE;
@@ -911,6 +912,37 @@ thumbnail_queue_clear (GtkFileChooserDefault *impl)
 
   impl->thumbnail_worker_running = FALSE;
   impl->thumbnail_generation_serial++;
+}
+
+static void
+thumbnail_file_list_clear_pixbuf_caches (GtkFileChooserDefault *impl)
+{
+  if (impl->browse_files_model)
+    {
+      _gtk_file_system_model_clear_cache (impl->browse_files_model,
+                                          MODEL_COL_LIST_PIXBUF);
+      _gtk_file_system_model_clear_cache (impl->browse_files_model,
+                                          MODEL_COL_ICON_PIXBUF);
+    }
+
+  if (impl->search_model)
+    {
+      _gtk_file_system_model_clear_cache (impl->search_model,
+                                          MODEL_COL_LIST_PIXBUF);
+      _gtk_file_system_model_clear_cache (impl->search_model,
+                                          MODEL_COL_ICON_PIXBUF);
+    }
+
+  if (impl->recent_model)
+    {
+      _gtk_file_system_model_clear_cache (impl->recent_model,
+                                          MODEL_COL_LIST_PIXBUF);
+      _gtk_file_system_model_clear_cache (impl->recent_model,
+                                          MODEL_COL_ICON_PIXBUF);
+    }
+
+  if (impl->browse_files_current_view)
+    gtk_widget_queue_draw (impl->browse_files_current_view);
 }
 
 static void
@@ -4861,6 +4893,23 @@ show_preview_panel_toggled_cb (GtkCheckMenuItem      *item,
 
 
 
+/* Callback used when the "Show Thumbnails" menu item is toggled */
+static void
+show_thumbnails_toggled_cb (GtkCheckMenuItem      *item,
+                            GtkFileChooserDefault *impl)
+{
+  gboolean show_thumbnails;
+
+  show_thumbnails = gtk_check_menu_item_get_active (item);
+  if (impl->show_thumbnails == show_thumbnails)
+    return;
+
+  impl->show_thumbnails = show_thumbnails;
+
+  thumbnail_queue_clear (impl);
+  thumbnail_file_list_clear_pixbuf_caches (impl);
+}
+
 /* Callback used when the "Show Hidden Files" menu item is toggled */
 static void
 show_hidden_toggled_cb (GtkCheckMenuItem      *item,
@@ -5247,6 +5296,13 @@ file_list_build_popup_menu (GtkFileChooserDefault *impl)
   gtk_widget_show (item);
   gtk_menu_shell_append (GTK_MENU_SHELL (impl->browse_files_popup_menu), item);
 
+  item = gtk_check_menu_item_new_with_mnemonic (_("Show _Thumbnails"));
+  impl->browse_files_popup_menu_thumbnails_item = item;
+  g_signal_connect (item, "toggled",
+                    G_CALLBACK (show_thumbnails_toggled_cb), impl);
+  gtk_widget_show (item);
+  gtk_menu_shell_append (GTK_MENU_SHELL (impl->browse_files_popup_menu), item);
+
 
   if (impl->view_mode == VIEW_MODE_LIST)
     {
@@ -5364,6 +5420,15 @@ file_list_update_popup_menu (GtkFileChooserDefault *impl)
   g_signal_handlers_unblock_by_func (impl->browse_files_popup_menu_hidden_files_item,
 				     G_CALLBACK (show_hidden_toggled_cb), impl);
 
+  if (impl->browse_files_popup_menu_thumbnails_item)
+    {
+      g_signal_handlers_block_by_func (impl->browse_files_popup_menu_thumbnails_item,
+                                       G_CALLBACK (show_thumbnails_toggled_cb), impl);
+      gtk_check_menu_item_set_active (GTK_CHECK_MENU_ITEM (impl->browse_files_popup_menu_thumbnails_item),
+                                      impl->show_thumbnails);
+      g_signal_handlers_unblock_by_func (impl->browse_files_popup_menu_thumbnails_item,
+                                         G_CALLBACK (show_thumbnails_toggled_cb), impl);
+    }
 
   if (impl->view_mode == VIEW_MODE_LIST)
     {
@@ -8761,6 +8826,7 @@ settings_load (GtkFileChooserDefault *impl)
   LocationMode location_mode;
   ViewMode view_mode;
   gboolean show_hidden;
+  gboolean show_thumbnails;
   gboolean show_size_column;
   gint sort_column, icon_view_scale;
   GtkSortType sort_order;
@@ -8774,6 +8840,7 @@ settings_load (GtkFileChooserDefault *impl)
   show_hidden = _gtk_file_chooser_settings_get_show_hidden (settings);
   preview_panel_set_active (impl,
                             _gtk_file_chooser_settings_get_show_preview_panel (settings));
+  show_thumbnails = _gtk_file_chooser_settings_get_show_thumbnails (settings);
   show_size_column = _gtk_file_chooser_settings_get_show_size_column (settings);
   sort_column = _gtk_file_chooser_settings_get_sort_column (settings);
   sort_order = _gtk_file_chooser_settings_get_sort_order (settings);
@@ -8800,6 +8867,7 @@ settings_load (GtkFileChooserDefault *impl)
 
   gtk_file_chooser_set_show_hidden (GTK_FILE_CHOOSER (impl), show_hidden);
 
+  impl->show_thumbnails = show_thumbnails;
   impl->show_size_column = show_size_column;
   if (impl->list_size_column)
     gtk_tree_view_column_set_visible (impl->list_size_column, show_size_column);
@@ -8845,6 +8913,7 @@ settings_save (GtkFileChooserDefault *impl)
   _gtk_file_chooser_settings_set_icon_view_scale (settings, impl->icon_view_icon_size);
   _gtk_file_chooser_settings_set_show_hidden (settings, gtk_file_chooser_get_show_hidden (GTK_FILE_CHOOSER (impl)));
   _gtk_file_chooser_settings_set_show_preview_panel (settings, impl->preview_panel_active);
+  _gtk_file_chooser_settings_set_show_thumbnails (settings, impl->show_thumbnails);
   _gtk_file_chooser_settings_set_show_size_column (settings, impl->show_size_column);
   _gtk_file_chooser_settings_set_sort_column (settings, impl->sort_column);
   _gtk_file_chooser_settings_set_sort_order (settings, impl->sort_order);
@@ -9589,6 +9658,28 @@ file_system_model_got_thumbnail (GObject *object, GAsyncResult *res, gpointer da
   GDK_THREADS_LEAVE ();
 }
 
+static GdkPixbuf *
+file_system_model_render_icon (GtkFileChooserDefault *impl,
+                               GFileInfo             *info,
+                               gint                   icon_size)
+{
+  GFileInfo *icon_info;
+  GdkPixbuf *pixbuf;
+
+  if (impl->show_thumbnails ||
+      !g_file_info_has_attribute (info, G_FILE_ATTRIBUTE_THUMBNAIL_PATH))
+    return _gtk_file_info_render_icon (info, GTK_WIDGET (impl), icon_size);
+
+  icon_info = g_file_info_dup (info);
+  g_file_info_remove_attribute (icon_info, G_FILE_ATTRIBUTE_THUMBNAIL_PATH);
+
+  pixbuf = _gtk_file_info_render_icon (icon_info, GTK_WIDGET (impl), icon_size);
+
+  g_object_unref (icon_info);
+
+  return pixbuf;
+}
+
 static gboolean
 get_visible_range (GtkTreePath **start, GtkTreePath **end,
                    GtkFileChooserDefault *impl)
@@ -9694,7 +9785,7 @@ file_system_model_set (GtkFileSystemModel *model,
                     icon_size = FALLBACK_LIST_VIEW_ICON_SIZE;
                 }
 
-              g_value_take_object (value, _gtk_file_info_render_icon (info, GTK_WIDGET (impl), icon_size));
+              g_value_take_object (value, file_system_model_render_icon (impl, info, icon_size));
               return TRUE;
             }
 

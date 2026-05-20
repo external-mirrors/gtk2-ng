@@ -199,6 +199,7 @@ struct _GtkFileChooserDefault
   GtkWidget *browse_files_popup_menu_rename_item;
   GtkWidget *browse_files_popup_menu_hidden_files_item;
   GtkWidget *browse_files_popup_menu_preview_panel_item;
+  GtkWidget *browse_files_popup_menu_thumbnails_item;
   GtkWidget *browse_files_popup_menu_size_column_item;
   GtkWidget *browse_files_popup_menu_sort_by_name_item;
   GtkWidget *browse_files_popup_menu_sort_by_size_item;
@@ -361,6 +362,7 @@ struct _GtkFileChooserDefault
   guint use_preview_label : 1;
   guint select_multiple : 1;
   guint show_hidden : 1;
+  guint show_thumbnails : 1;
   guint do_overwrite_confirmation : 1;
   guint list_sort_ascending : 1;
   guint changing_folder : 1;
