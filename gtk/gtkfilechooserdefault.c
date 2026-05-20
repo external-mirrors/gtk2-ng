@@ -1248,6 +1248,11 @@ thumbnail_worker_thread (gpointer data)
 
   if (path && !g_cancellable_is_cancelled (job->cancellable))
     {
+      /* Thumbnail generation intentionally goes through GdkPixbuf loaders.
+       * Formats such as WebP, AVIF, HEIF or JPEG XL work when the matching
+       * system GdkPixbuf loader is installed; gtk2-ng should not duplicate
+       * image decoders in the file chooser itself.
+       */
       job->pixbuf = gdk_pixbuf_new_from_file_at_scale (path,
                                                        job->icon_size,
                                                        job->icon_size,
