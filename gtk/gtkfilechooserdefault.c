@@ -9543,6 +9543,9 @@ file_system_model_got_thumbnail (GObject *object, GAsyncResult *res, gpointer da
   copy_attribute (info, queried, G_FILE_ATTRIBUTE_THUMBNAIL_PATH);
   copy_attribute (info, queried, G_FILE_ATTRIBUTE_THUMBNAILING_FAILED);
   copy_attribute (info, queried, G_FILE_ATTRIBUTE_STANDARD_ICON);
+  copy_attribute (info, queried, G_FILE_ATTRIBUTE_STANDARD_CONTENT_TYPE);
+  copy_attribute (info, queried, G_FILE_ATTRIBUTE_STANDARD_SIZE);
+  copy_attribute (info, queried, G_FILE_ATTRIBUTE_TIME_MODIFIED);
 
   _gtk_file_system_model_update_file (model, file, info);
 
@@ -9686,7 +9689,10 @@ file_system_model_set (GtkFileSystemModel *model,
                   g_file_query_info_async (file,
                                            G_FILE_ATTRIBUTE_THUMBNAIL_PATH ","
                                            G_FILE_ATTRIBUTE_THUMBNAILING_FAILED ","
-                                           G_FILE_ATTRIBUTE_STANDARD_ICON,
+                                           G_FILE_ATTRIBUTE_STANDARD_ICON ","
+                                             G_FILE_ATTRIBUTE_STANDARD_CONTENT_TYPE ","
+                                             G_FILE_ATTRIBUTE_STANDARD_SIZE ","
+                                             G_FILE_ATTRIBUTE_TIME_MODIFIED,
                                            G_FILE_QUERY_INFO_NONE,
                                            G_PRIORITY_DEFAULT,
                                            _gtk_file_system_model_get_cancellable (model),
