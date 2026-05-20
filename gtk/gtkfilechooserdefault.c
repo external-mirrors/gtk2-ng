@@ -994,17 +994,14 @@ thumbnail_queue_ensure (GtkFileChooserDefault *impl)
                              NULL);
 }
 
-static gboolean
-thumbnail_queue_idle_cb (gpointer data)
+static GFile *
+thumbnail_queue_pop_next (GtkFileChooserDefault *impl)
 {
-  GtkFileChooserDefault *impl = data;
   GFile *file;
   GSList *link;
 
-  impl->thumbnail_queue_idle_id = 0;
-
-  if (!impl->show_thumbnails || impl->thumbnail_queue == NULL)
-    return FALSE;
+  if (impl->thumbnail_queue == NULL)
+    return NULL;
 
   link = impl->thumbnail_queue;
   file = link->data;
@@ -1014,11 +1011,43 @@ thumbnail_queue_idle_cb (gpointer data)
   if (impl->thumbnail_queued_files)
     g_hash_table_remove (impl->thumbnail_queued_files, file);
 
+  return file;
+}
+
+static void thumbnail_queue_schedule (GtkFileChooserDefault *impl);
+
+static gboolean
+thumbnail_queue_idle_cb (gpointer data)
+{
+  GtkFileChooserDefault *impl = data;
+  GFile *file;
+
+  impl->thumbnail_queue_idle_id = 0;
+
+  if (!impl->show_thumbnails)
+    {
+      impl->thumbnail_worker_running = FALSE;
+      return FALSE;
+    }
+
+  file = thumbnail_queue_pop_next (impl);
+  if (file == NULL)
+    {
+      impl->thumbnail_worker_running = FALSE;
+      return FALSE;
+    }
+
+  /*
+   * Dummy worker stage: for now we only drain one queued file at a time.
+   * The real thumbnail generator will replace this point with background
+   * decoding and main-thread result application.
+   */
   g_object_unref (file);
 
+  impl->thumbnail_worker_running = FALSE;
+
   if (impl->thumbnail_queue)
-    impl->thumbnail_queue_idle_id = gdk_threads_add_idle (thumbnail_queue_idle_cb,
-                                                          impl);
+    thumbnail_queue_schedule (impl);
 
   return FALSE;
 }
@@ -1026,12 +1055,13 @@ thumbnail_queue_idle_cb (gpointer data)
 static void
 thumbnail_queue_schedule (GtkFileChooserDefault *impl)
 {
-  if (impl->thumbnail_queue_idle_id)
+  if (impl->thumbnail_queue_idle_id || impl->thumbnail_worker_running)
     return;
 
   if (!impl->show_thumbnails || impl->thumbnail_queue == NULL)
     return;
 
+  impl->thumbnail_worker_running = TRUE;
   impl->thumbnail_queue_idle_id = gdk_threads_add_idle (thumbnail_queue_idle_cb,
                                                         impl);
 }
