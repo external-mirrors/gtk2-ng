@@ -10007,6 +10007,8 @@ browse_files_model_finished_loading_cb (GtkFileSystemModel    *model,
 
   impl->load_state = LOAD_FINISHED;
 
+  thumbnail_file_list_clear_pixbuf_caches (impl);
+
   pending_select_files_process (impl);
   set_busy_cursor (impl, FALSE);
 #ifdef PROFILE_FILE_CHOOSER
