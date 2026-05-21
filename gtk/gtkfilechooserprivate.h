@@ -195,6 +195,8 @@ struct _GtkFileChooserDefault
   guint list_tooltip_visible : 1;
   GtkWidget *browse_files_popup_menu;
   GtkWidget *browse_files_popup_menu_add_shortcut_item;
+  GtkWidget *browse_files_popup_menu_copy_item;
+  GtkWidget *browse_files_popup_menu_cut_item;
   GtkWidget *browse_files_popup_menu_copy_location_item;
   GtkWidget *browse_files_popup_menu_rename_item;
   GtkWidget *browse_files_popup_menu_hidden_files_item;
