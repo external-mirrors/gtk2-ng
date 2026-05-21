@@ -993,7 +993,7 @@ typedef struct
 } ThumbnailJob;
 
 static gboolean thumbnail_cache_path_is_sufficient (const gchar *path,
-                                                        gint         icon_size);
+                                                      gint         icon_size);
 
 static gboolean
 thumbnail_queue_should_enqueue (GtkFileChooserDefault *impl,
