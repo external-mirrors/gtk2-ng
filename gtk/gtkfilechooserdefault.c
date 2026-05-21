@@ -5093,11 +5093,344 @@ file_clipboard_has_file_targets (GtkFileChooserDefault *impl)
                                                  gdk_atom_intern_static_string ("text/uri-list"));
 }
 
+struct file_clipboard_paste_data
+{
+  GSList *files;
+  gboolean cut;
+};
+
+static void
+file_clipboard_file_list_free (GSList *files)
+{
+  g_slist_foreach (files, (GFunc) g_object_unref, NULL);
+  g_slist_free (files);
+}
+
+static void
+file_clipboard_paste_data_free (struct file_clipboard_paste_data *data)
+{
+  if (!data)
+    return;
+
+  file_clipboard_file_list_free (data->files);
+  g_free (data);
+}
+
+static gboolean
+file_clipboard_paste_data_add_uris (struct file_clipboard_paste_data *data,
+                                    const gchar                      *uri_text)
+{
+  gchar **uris;
+  gint i;
+
+  if (uri_text == NULL || *uri_text == '\0')
+    return FALSE;
+
+  uris = g_uri_list_extract_uris (uri_text);
+
+  for (i = 0; uris && uris[i]; i++)
+    {
+      GFile *file;
+
+      file = g_file_new_for_uri (uris[i]);
+      data->files = g_slist_prepend (data->files, file);
+    }
+
+  g_strfreev (uris);
+
+  if (data->files)
+    {
+      data->files = g_slist_reverse (data->files);
+      return TRUE;
+    }
+
+  return FALSE;
+}
+
+static struct file_clipboard_paste_data *
+file_clipboard_paste_data_from_selection (GtkSelectionData *selection_data,
+                                          gboolean          has_action)
+{
+  struct file_clipboard_paste_data *data;
+  const guchar *selection;
+  gint length;
+  gchar *text;
+  gchar *uris;
+
+  if (selection_data == NULL)
+    return NULL;
+
+  length = gtk_selection_data_get_length (selection_data);
+  if (length <= 0)
+    return NULL;
+
+  selection = gtk_selection_data_get_data (selection_data);
+  if (selection == NULL)
+    return NULL;
+
+  text = g_strndup ((const gchar *) selection, length);
+  data = g_new0 (struct file_clipboard_paste_data, 1);
+
+  if (has_action)
+    {
+      gchar *newline;
+
+      newline = strchr (text, '\n');
+      if (newline == NULL)
+        {
+          g_free (text);
+          file_clipboard_paste_data_free (data);
+          return NULL;
+        }
+
+      *newline = '\0';
+      data->cut = strcmp (text, "cut") == 0;
+      uris = newline + 1;
+    }
+  else
+    {
+      data->cut = FALSE;
+      uris = text;
+    }
+
+  if (!file_clipboard_paste_data_add_uris (data, uris))
+    {
+      g_free (text);
+      file_clipboard_paste_data_free (data);
+      return NULL;
+    }
+
+  g_free (text);
+  return data;
+}
+
+static gboolean
+file_clipboard_cut_selection_is_set (GtkClipboard *clipboard,
+                                     const gchar  *target_name)
+{
+  GtkSelectionData *selection_data;
+  const guchar *selection;
+  gboolean cut = FALSE;
+
+  selection_data =
+    gtk_clipboard_wait_for_contents (clipboard,
+                                     gdk_atom_intern_static_string (target_name));
+
+  if (selection_data)
+    {
+      selection = gtk_selection_data_get_data (selection_data);
+
+      if (gtk_selection_data_get_length (selection_data) > 0 &&
+          selection &&
+          selection[0] == '1')
+        cut = TRUE;
+
+      gtk_selection_data_free (selection_data);
+    }
+
+  return cut;
+}
+
+static struct file_clipboard_paste_data *
+file_clipboard_read_paste_data (GtkFileChooserDefault *impl)
+{
+  GtkClipboard *clipboard;
+  GtkSelectionData *selection_data;
+  struct file_clipboard_paste_data *data;
+
+  clipboard = gtk_clipboard_get_for_display (gtk_widget_get_display (impl->browse_files_current_view),
+                                             GDK_SELECTION_CLIPBOARD);
+
+  selection_data =
+    gtk_clipboard_wait_for_contents (clipboard,
+                                     gdk_atom_intern_static_string ("x-special/gnome-copied-files"));
+
+  data = file_clipboard_paste_data_from_selection (selection_data, TRUE);
+
+  if (selection_data)
+    gtk_selection_data_free (selection_data);
+
+  if (data)
+    return data;
+
+  selection_data =
+    gtk_clipboard_wait_for_contents (clipboard,
+                                     gdk_atom_intern_static_string ("text/uri-list"));
+
+  data = file_clipboard_paste_data_from_selection (selection_data, FALSE);
+
+  if (selection_data)
+    gtk_selection_data_free (selection_data);
+
+  if (data &&
+      (file_clipboard_cut_selection_is_set (clipboard, "application/x-kde-cutselection") ||
+       file_clipboard_cut_selection_is_set (clipboard, "application/x-tde-cutselection")))
+    data->cut = TRUE;
+
+  return data;
+}
+
+struct file_paste_operation
+{
+  GtkFileChooserDefault *impl;
+  GFile *target_folder;
+  GSList *files;
+  gboolean cut;
+  gchar *error_message;
+  gchar *error_detail;
+};
+
+static void
+file_paste_operation_free (struct file_paste_operation *op)
+{
+  if (!op)
+    return;
+
+  file_clipboard_file_list_free (op->files);
+
+  if (op->target_folder)
+    g_object_unref (op->target_folder);
+
+  if (op->impl)
+    g_object_unref (op->impl);
+
+  g_free (op->error_message);
+  g_free (op->error_detail);
+  g_free (op);
+}
+
+static gboolean
+file_paste_operation_finish_cb (gpointer data)
+{
+  struct file_paste_operation *op = data;
+
+  if (op->error_message)
+    error_message (op->impl, op->error_message, op->error_detail);
+
+  if (op->impl->current_folder &&
+      g_file_equal (op->impl->current_folder, op->target_folder))
+    change_folder_and_display_error (op->impl, op->target_folder, FALSE);
+
+  file_paste_operation_free (op);
+
+  return FALSE;
+}
+
+static gpointer
+file_paste_operation_thread (gpointer data)
+{
+  struct file_paste_operation *op = data;
+  GSList *l;
+
+  for (l = op->files; l; l = l->next)
+    {
+      GFile *source = l->data;
+      GFile *destination;
+      GError *error = NULL;
+      gchar *basename;
+      gboolean success;
+
+      basename = g_file_get_basename (source);
+      if (basename == NULL)
+        continue;
+
+      destination = g_file_get_child (op->target_folder, basename);
+
+      if (op->cut)
+        success = g_file_move (source,
+                               destination,
+                               G_FILE_COPY_NONE,
+                               NULL,
+                               NULL,
+                               NULL,
+                               &error);
+      else
+        success = g_file_copy (source,
+                               destination,
+                               G_FILE_COPY_NONE,
+                               NULL,
+                               NULL,
+                               NULL,
+                               &error);
+
+      g_object_unref (destination);
+
+      if (!success)
+        {
+          op->error_message =
+            g_strdup_printf (op->cut ? _("Could not move %s") : _("Could not copy %s"),
+                             basename);
+          op->error_detail = g_strdup (error ? error->message : _("Unknown error"));
+
+          if (error)
+            g_error_free (error);
+
+          g_free (basename);
+          break;
+        }
+
+      g_free (basename);
+    }
+
+  gdk_threads_add_idle (file_paste_operation_finish_cb, op);
+
+  return NULL;
+}
+
+static void
+file_paste_operation_start (GtkFileChooserDefault            *impl,
+                            struct file_clipboard_paste_data *paste_data)
+{
+  struct file_paste_operation *op;
+#if GLIB_CHECK_VERSION (2, 32, 0)
+  GThread *thread;
+#else
+  GError *error = NULL;
+#endif
+
+  if (impl->current_folder == NULL || paste_data == NULL || paste_data->files == NULL)
+    return;
+
+  op = g_new0 (struct file_paste_operation, 1);
+  op->impl = g_object_ref (impl);
+  op->target_folder = g_object_ref (impl->current_folder);
+  op->files = paste_data->files;
+  op->cut = paste_data->cut;
+
+  paste_data->files = NULL;
+
+#if GLIB_CHECK_VERSION (2, 32, 0)
+  thread = g_thread_new ("gtk-filechooser-paste",
+                         file_paste_operation_thread,
+                         op);
+  g_thread_unref (thread);
+#else
+  if (!g_thread_create (file_paste_operation_thread, op, FALSE, &error))
+    {
+      error_message (impl,
+                     _("Could not paste files"),
+                     error ? error->message : _("Unknown error"));
+
+      if (error)
+        g_error_free (error);
+
+      file_paste_operation_free (op);
+    }
+#endif
+}
+
 static void
 paste_files_cb (GtkMenuItem           *item,
                 GtkFileChooserDefault *impl)
 {
-  /* File paste is implemented in a later step. */
+  struct file_clipboard_paste_data *data;
+
+  data = file_clipboard_read_paste_data (impl);
+  if (data == NULL)
+    return;
+
+  file_paste_operation_start (impl, data);
+  file_clipboard_paste_data_free (data);
 }
 
 struct copy_locations_closure
