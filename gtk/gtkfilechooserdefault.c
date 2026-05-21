@@ -3771,6 +3771,8 @@ static void
 shortcuts_check_popup_sensitivity (GtkFileChooserDefault *impl)
 {
   GtkTreeIter iter;
+  ShortcutType shortcut_type = SHORTCUT_TYPE_SEPARATOR;
+  gpointer col_data = NULL;
   gboolean removable = FALSE;
 
   if (impl->browse_shortcuts_popup_menu == NULL)
@@ -3778,11 +3780,27 @@ shortcuts_check_popup_sensitivity (GtkFileChooserDefault *impl)
 
   if (shortcuts_get_selected (impl, &iter))
     gtk_tree_model_get (GTK_TREE_MODEL (impl->shortcuts_model), &iter,
+                        SHORTCUTS_COL_DATA, &col_data,
+                        SHORTCUTS_COL_TYPE, &shortcut_type,
 			SHORTCUTS_COL_REMOVABLE, &removable,
 			-1);
 
   gtk_widget_set_sensitive (impl->browse_shortcuts_popup_menu_remove_item, removable);
   gtk_widget_set_sensitive (impl->browse_shortcuts_popup_menu_rename_item, removable);
+  if (impl->browse_shortcuts_popup_menu_open_containing_folder_item)
+    {
+      gboolean show_item;
+
+      show_item = shortcut_type == SHORTCUT_TYPE_FILE && col_data != NULL;
+
+      if (show_item)
+        gtk_widget_show (impl->browse_shortcuts_popup_menu_open_containing_folder_item);
+      else
+        gtk_widget_hide (impl->browse_shortcuts_popup_menu_open_containing_folder_item);
+
+      gtk_widget_set_sensitive (impl->browse_shortcuts_popup_menu_open_containing_folder_item,
+                                show_item);
+    }
 }
 
 /* GtkWidget::drag-begin handler for the shortcuts list. */
@@ -4284,6 +4302,7 @@ shortcuts_popup_menu_detach_cb (GtkWidget *attach_widget,
   impl->browse_shortcuts_popup_menu = NULL;
   impl->browse_shortcuts_popup_menu_remove_item = NULL;
   impl->browse_shortcuts_popup_menu_rename_item = NULL;
+  impl->browse_shortcuts_popup_menu_open_containing_folder_item = NULL;
 }
 
 static void
@@ -4326,6 +4345,10 @@ rename_shortcut_cb (GtkMenuItem           *item,
 
 /* Constructs the popup menu for the file list if needed */
 static void
+open_shortcut_containing_folder_cb (GtkMenuItem           *item,
+                                    GtkFileChooserDefault *impl);
+
+static void
 shortcuts_build_popup_menu (GtkFileChooserDefault *impl)
 {
   GtkWidget *item;
@@ -4351,6 +4374,15 @@ shortcuts_build_popup_menu (GtkFileChooserDefault *impl)
   impl->browse_shortcuts_popup_menu_rename_item = item;
   g_signal_connect (item, "activate",
 		    G_CALLBACK (rename_shortcut_cb), impl);
+  gtk_widget_show (item);
+  gtk_menu_shell_append (GTK_MENU_SHELL (impl->browse_shortcuts_popup_menu), item);
+
+  item = gtk_image_menu_item_new_with_mnemonic (_("Open _Containing Folder"));
+  impl->browse_shortcuts_popup_menu_open_containing_folder_item = item;
+  gtk_image_menu_item_set_image (GTK_IMAGE_MENU_ITEM (item),
+                                 gtk_image_new_from_stock (GTK_STOCK_OPEN, GTK_ICON_SIZE_MENU));
+  g_signal_connect (item, "activate",
+                    G_CALLBACK (open_shortcut_containing_folder_cb), impl);
   gtk_widget_show (item);
   gtk_menu_shell_append (GTK_MENU_SHELL (impl->browse_shortcuts_popup_menu), item);
 
@@ -4754,6 +4786,7 @@ popup_menu_detach_cb (GtkWidget *attach_widget,
   impl->browse_files_popup_menu_cut_item = NULL;
   impl->browse_files_popup_menu_paste_item = NULL;
   impl->browse_files_popup_menu_copy_location_item = NULL;
+  impl->browse_files_popup_menu_open_containing_folder_item = NULL;
   impl->browse_files_popup_menu_rename_item = NULL;
   impl->browse_files_popup_menu_trash_item = NULL;
   impl->browse_files_popup_menu_hidden_files_item = NULL;
@@ -5590,6 +5623,60 @@ trash_files_cb (GtkMenuItem           *item,
                 GtkFileChooserDefault *impl)
 {
   trash_selected_files (impl);
+}
+
+static void
+open_containing_folder_for_file (GtkFileChooserDefault *impl,
+                                 GFile                 *file)
+{
+  GFile *parent;
+
+  if (file == NULL)
+    return;
+
+  parent = g_file_get_parent (file);
+  if (parent == NULL)
+    return;
+
+  change_folder_and_display_error (impl, parent, FALSE);
+  g_object_unref (parent);
+}
+
+static void
+open_file_list_containing_folder_cb (GtkMenuItem           *item,
+                                     GtkFileChooserDefault *impl)
+{
+  GFile *file;
+
+  if (impl->operation_mode != OPERATION_MODE_RECENT ||
+      current_selection_count_selected_rows (impl) != 1)
+    return;
+
+  file = get_selected_file (impl);
+  open_containing_folder_for_file (impl, file);
+
+  if (file)
+    g_object_unref (file);
+}
+
+static void
+open_shortcut_containing_folder_cb (GtkMenuItem           *item,
+                                    GtkFileChooserDefault *impl)
+{
+  GtkTreeIter iter;
+  ShortcutType shortcut_type;
+  gpointer col_data = NULL;
+
+  if (!shortcuts_get_selected (impl, &iter))
+    return;
+
+  gtk_tree_model_get (GTK_TREE_MODEL (impl->shortcuts_model), &iter,
+                      SHORTCUTS_COL_DATA, &col_data,
+                      SHORTCUTS_COL_TYPE, &shortcut_type,
+                      -1);
+
+  if (shortcut_type == SHORTCUT_TYPE_FILE && col_data != NULL)
+    open_containing_folder_for_file (impl, G_FILE (col_data));
 }
 
 struct copy_locations_closure
@@ -6558,6 +6645,15 @@ file_list_build_popup_menu (GtkFileChooserDefault *impl)
   gtk_widget_show (item);
   gtk_menu_shell_append (GTK_MENU_SHELL (impl->browse_files_popup_menu), item);
 
+  item = gtk_image_menu_item_new_with_mnemonic (_("Open _Containing Folder"));
+  impl->browse_files_popup_menu_open_containing_folder_item = item;
+  gtk_image_menu_item_set_image (GTK_IMAGE_MENU_ITEM (item),
+                                 gtk_image_new_from_stock (GTK_STOCK_OPEN, GTK_ICON_SIZE_MENU));
+  g_signal_connect (item, "activate",
+                    G_CALLBACK (open_file_list_containing_folder_cb), impl);
+  gtk_widget_show (item);
+  gtk_menu_shell_append (GTK_MENU_SHELL (impl->browse_files_popup_menu), item);
+
   item = gtk_image_menu_item_new_with_mnemonic (_("_Rename..."));
   impl->browse_files_popup_menu_rename_item = item;
   gtk_image_menu_item_set_image (GTK_IMAGE_MENU_ITEM (item),
@@ -6702,6 +6798,22 @@ file_list_update_popup_menu (GtkFileChooserDefault *impl)
   if (impl->browse_files_popup_menu_copy_location_item)
     gtk_widget_set_sensitive (impl->browse_files_popup_menu_copy_location_item,
                               current_selection_count_selected_rows (impl) > 0);
+
+  if (impl->browse_files_popup_menu_open_containing_folder_item)
+    {
+      gboolean show_item;
+
+      show_item = impl->operation_mode == OPERATION_MODE_RECENT;
+
+      if (show_item)
+        gtk_widget_show (impl->browse_files_popup_menu_open_containing_folder_item);
+      else
+        gtk_widget_hide (impl->browse_files_popup_menu_open_containing_folder_item);
+
+      gtk_widget_set_sensitive (impl->browse_files_popup_menu_open_containing_folder_item,
+                                show_item &&
+                                current_selection_count_selected_rows (impl) == 1);
+    }
 
   if (impl->browse_files_popup_menu_rename_item)
     {

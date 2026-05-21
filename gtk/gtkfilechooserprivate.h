@@ -177,6 +177,7 @@ struct _GtkFileChooserDefault
   GtkWidget *browse_shortcuts_popup_menu;
   GtkWidget *browse_shortcuts_popup_menu_remove_item;
   GtkWidget *browse_shortcuts_popup_menu_rename_item;
+  GtkWidget *browse_shortcuts_popup_menu_open_containing_folder_item;
   GtkWidget *browse_files_tree_view;
   GtkWidget *browse_files_scrolled_window;
   GtkWidget *browse_files_current_view;
@@ -199,6 +200,7 @@ struct _GtkFileChooserDefault
   GtkWidget *browse_files_popup_menu_cut_item;
   GtkWidget *browse_files_popup_menu_paste_item;
   GtkWidget *browse_files_popup_menu_copy_location_item;
+  GtkWidget *browse_files_popup_menu_open_containing_folder_item;
   GtkWidget *browse_files_popup_menu_rename_item;
   GtkWidget *browse_files_popup_menu_trash_item;
   GtkWidget *browse_files_popup_menu_hidden_files_item;
