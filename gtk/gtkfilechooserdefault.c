@@ -10345,6 +10345,8 @@ file_system_model_set (GtkFileSystemModel *model,
                     icon_size = FALLBACK_LIST_VIEW_ICON_SIZE;
                 }
 
+              thumbnail_queue_enqueue (impl, file, info);
+
               g_value_take_object (value, file_system_model_render_icon (impl, info, icon_size));
               return TRUE;
             }
