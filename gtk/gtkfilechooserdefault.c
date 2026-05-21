@@ -1767,6 +1767,80 @@ error_building_filename_dialog (GtkFileChooserDefault *impl,
 		NULL, error);
 }
 
+static gchar *
+paste_conflict_rename_dialog (GtkFileChooserDefault *impl,
+                              const gchar           *basename)
+{
+  GtkWindow *parent;
+  GtkWidget *dialog;
+  GtkWidget *content_area;
+  GtkWidget *box;
+  GtkWidget *label;
+  GtkWidget *entry;
+  gchar *result = NULL;
+
+  parent = get_toplevel (GTK_WIDGET (impl));
+
+  dialog = gtk_message_dialog_new (parent,
+                                   GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+                                   GTK_MESSAGE_QUESTION,
+                                   GTK_BUTTONS_CANCEL,
+                                   _("A file named \"%s\" already exists."),
+                                   basename ? basename : _("file"));
+
+  gtk_message_dialog_format_secondary_text (GTK_MESSAGE_DIALOG (dialog),
+                                            "%s",
+                                            _("Choose a new name for the pasted file."));
+
+  gtk_dialog_add_button (GTK_DIALOG (dialog), _("_Rename"), GTK_RESPONSE_ACCEPT);
+  gtk_dialog_set_default_response (GTK_DIALOG (dialog), GTK_RESPONSE_ACCEPT);
+
+  content_area = gtk_dialog_get_content_area (GTK_DIALOG (dialog));
+  box = gtk_vbox_new (FALSE, 6);
+  gtk_box_pack_start (GTK_BOX (content_area), box, FALSE, FALSE, 0);
+  gtk_widget_show (box);
+
+  label = gtk_label_new (_("New name:"));
+  gtk_misc_set_alignment (GTK_MISC (label), 0.0, 0.5);
+  gtk_box_pack_start (GTK_BOX (box), label, FALSE, FALSE, 0);
+  gtk_widget_show (label);
+
+  entry = gtk_entry_new ();
+  gtk_entry_set_text (GTK_ENTRY (entry), basename ? basename : "");
+  gtk_entry_set_activates_default (GTK_ENTRY (entry), TRUE);
+  gtk_box_pack_start (GTK_BOX (box), entry, FALSE, FALSE, 0);
+  gtk_widget_show (entry);
+
+  if (parent && gtk_window_has_group (parent))
+    gtk_window_group_add_window (gtk_window_get_group (parent),
+                                 GTK_WINDOW (dialog));
+
+  gtk_widget_grab_focus (entry);
+
+  while (gtk_dialog_run (GTK_DIALOG (dialog)) == GTK_RESPONSE_ACCEPT)
+    {
+      const gchar *name;
+
+      name = gtk_entry_get_text (GTK_ENTRY (entry));
+
+      if (name && *name &&
+          strchr (name, G_DIR_SEPARATOR) == NULL &&
+          strchr (name, '/') == NULL)
+        {
+          result = g_strdup (name);
+          break;
+        }
+
+      error_message (impl,
+                     _("Invalid file name"),
+                     _("The name must not be empty and must not contain a slash."));
+    }
+
+  gtk_widget_destroy (dialog);
+
+  return result;
+}
+
 /* Shows an error dialog when we cannot switch to a folder */
 static void
 error_changing_folder_dialog (GtkFileChooserDefault *impl,
@@ -5140,6 +5214,18 @@ file_clipboard_file_list_free (GSList *files)
   g_slist_free (files);
 }
 
+static GSList *
+file_clipboard_file_list_copy (GSList *files)
+{
+  GSList *copy = NULL;
+  GSList *l;
+
+  for (l = files; l; l = l->next)
+    copy = g_slist_prepend (copy, g_object_ref (l->data));
+
+  return g_slist_reverse (copy);
+}
+
 static void
 file_clipboard_paste_data_free (struct file_clipboard_paste_data *data)
 {
@@ -5310,6 +5396,10 @@ struct file_paste_operation
   GFile *target_folder;
   GSList *files;
   gboolean cut;
+  gchar *first_destination_name;
+  GFile *conflict_source;
+  GSList *conflict_remaining_files;
+  gchar *conflict_basename;
   gchar *error_message;
   gchar *error_detail;
 };
@@ -5321,6 +5411,10 @@ file_paste_operation_free (struct file_paste_operation *op)
     return;
 
   file_clipboard_file_list_free (op->files);
+  file_clipboard_file_list_free (op->conflict_remaining_files);
+
+  if (op->conflict_source)
+    g_object_unref (op->conflict_source);
 
   if (op->target_folder)
     g_object_unref (op->target_folder);
@@ -5328,9 +5422,43 @@ file_paste_operation_free (struct file_paste_operation *op)
   if (op->impl)
     g_object_unref (op->impl);
 
+  g_free (op->first_destination_name);
+  g_free (op->conflict_basename);
   g_free (op->error_message);
   g_free (op->error_detail);
   g_free (op);
+}
+
+static gpointer file_paste_operation_thread (gpointer data);
+
+static gboolean
+file_paste_operation_start_thread (struct file_paste_operation *op)
+{
+#if GLIB_CHECK_VERSION (2, 32, 0)
+  GThread *thread;
+#else
+  GError *error = NULL;
+#endif
+
+#if GLIB_CHECK_VERSION (2, 32, 0)
+  thread = g_thread_new ("gtk-filechooser-paste",
+                         file_paste_operation_thread,
+                         op);
+  g_thread_unref (thread);
+  return TRUE;
+#else
+  if (g_thread_create (file_paste_operation_thread, op, FALSE, &error))
+    return TRUE;
+
+  error_message (op->impl,
+                 _("Could not paste files"),
+                 error ? error->message : _("Unknown error"));
+
+  if (error)
+    g_error_free (error);
+
+  return FALSE;
+#endif
 }
 
 static gboolean
@@ -5338,7 +5466,32 @@ file_paste_operation_finish_cb (gpointer data)
 {
   struct file_paste_operation *op = data;
 
-  if (op->error_message)
+  if (op->conflict_source)
+    {
+      gchar *new_name;
+
+      new_name = paste_conflict_rename_dialog (op->impl, op->conflict_basename);
+
+      if (new_name)
+        {
+          struct file_paste_operation *new_op;
+
+          new_op = g_new0 (struct file_paste_operation, 1);
+          new_op->impl = g_object_ref (op->impl);
+          new_op->target_folder = g_object_ref (op->target_folder);
+          new_op->cut = op->cut;
+          new_op->first_destination_name = new_name;
+          new_op->files = g_slist_prepend (file_clipboard_file_list_copy (op->conflict_remaining_files),
+                                           g_object_ref (op->conflict_source));
+
+          if (!file_paste_operation_start_thread (new_op))
+            file_paste_operation_free (new_op);
+
+          file_paste_operation_free (op);
+          return FALSE;
+        }
+    }
+  else if (op->error_message)
     error_message (op->impl, op->error_message, op->error_detail);
 
   if (op->impl->current_folder &&
@@ -5355,6 +5508,7 @@ file_paste_operation_thread (gpointer data)
 {
   struct file_paste_operation *op = data;
   GSList *l;
+  gboolean first = TRUE;
 
   for (l = op->files; l; l = l->next)
     {
@@ -5362,13 +5516,15 @@ file_paste_operation_thread (gpointer data)
       GFile *destination;
       GError *error = NULL;
       gchar *basename;
+      const gchar *destination_name;
       gboolean success;
 
       basename = g_file_get_basename (source);
       if (basename == NULL)
         continue;
 
-      destination = g_file_get_child (op->target_folder, basename);
+      destination_name = (first && op->first_destination_name) ? op->first_destination_name : basename;
+      destination = g_file_get_child (op->target_folder, destination_name);
 
       if (op->cut)
         success = g_file_move (source,
@@ -5391,6 +5547,16 @@ file_paste_operation_thread (gpointer data)
 
       if (!success)
         {
+          if (error && g_error_matches (error, G_IO_ERROR, G_IO_ERROR_EXISTS))
+            {
+              op->conflict_source = g_object_ref (source);
+              op->conflict_remaining_files = file_clipboard_file_list_copy (l->next);
+              op->conflict_basename = g_strdup (destination_name);
+              g_error_free (error);
+              g_free (basename);
+              break;
+            }
+
           op->error_message =
             g_strdup_printf (op->cut ? _("Could not move %s") : _("Could not copy %s"),
                              basename);
@@ -5404,6 +5570,7 @@ file_paste_operation_thread (gpointer data)
         }
 
       g_free (basename);
+      first = FALSE;
     }
 
   gdk_threads_add_idle (file_paste_operation_finish_cb, op);
@@ -5411,16 +5578,12 @@ file_paste_operation_thread (gpointer data)
   return NULL;
 }
 
+
 static void
 file_paste_operation_start (GtkFileChooserDefault            *impl,
                             struct file_clipboard_paste_data *paste_data)
 {
   struct file_paste_operation *op;
-#if GLIB_CHECK_VERSION (2, 32, 0)
-  GThread *thread;
-#else
-  GError *error = NULL;
-#endif
 
   if (impl->current_folder == NULL || paste_data == NULL || paste_data->files == NULL)
     return;
@@ -5433,24 +5596,8 @@ file_paste_operation_start (GtkFileChooserDefault            *impl,
 
   paste_data->files = NULL;
 
-#if GLIB_CHECK_VERSION (2, 32, 0)
-  thread = g_thread_new ("gtk-filechooser-paste",
-                         file_paste_operation_thread,
-                         op);
-  g_thread_unref (thread);
-#else
-  if (!g_thread_create (file_paste_operation_thread, op, FALSE, &error))
-    {
-      error_message (impl,
-                     _("Could not paste files"),
-                     error ? error->message : _("Unknown error"));
-
-      if (error)
-        g_error_free (error);
-
-      file_paste_operation_free (op);
-    }
-#endif
+  if (!file_paste_operation_start_thread (op))
+    file_paste_operation_free (op);
 }
 
 static void
