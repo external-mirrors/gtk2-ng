@@ -4755,6 +4755,7 @@ popup_menu_detach_cb (GtkWidget *attach_widget,
   impl->browse_files_popup_menu_paste_item = NULL;
   impl->browse_files_popup_menu_copy_location_item = NULL;
   impl->browse_files_popup_menu_rename_item = NULL;
+  impl->browse_files_popup_menu_trash_item = NULL;
   impl->browse_files_popup_menu_hidden_files_item = NULL;
   impl->browse_files_popup_menu_preview_panel_item = NULL;
 }
@@ -5431,6 +5432,164 @@ paste_files_cb (GtkMenuItem           *item,
 
   file_paste_operation_start (impl, data);
   file_clipboard_paste_data_free (data);
+}
+
+struct file_trash_operation
+{
+  GtkFileChooserDefault *impl;
+  GFile *target_folder;
+  GSList *files;
+  gchar *error_message;
+  gchar *error_detail;
+};
+
+static void
+file_trash_operation_free (struct file_trash_operation *op)
+{
+  if (!op)
+    return;
+
+  file_clipboard_file_list_free (op->files);
+
+  if (op->target_folder)
+    g_object_unref (op->target_folder);
+
+  if (op->impl)
+    g_object_unref (op->impl);
+
+  g_free (op->error_message);
+  g_free (op->error_detail);
+  g_free (op);
+}
+
+static gboolean
+file_trash_operation_finish_cb (gpointer data)
+{
+  struct file_trash_operation *op = data;
+
+  if (op->error_message)
+    error_message (op->impl, op->error_message, op->error_detail);
+
+  if (op->impl->current_folder &&
+      op->target_folder &&
+      g_file_equal (op->impl->current_folder, op->target_folder))
+    change_folder_and_display_error (op->impl, op->target_folder, FALSE);
+
+  file_trash_operation_free (op);
+
+  return FALSE;
+}
+
+static gpointer
+file_trash_operation_thread (gpointer data)
+{
+  struct file_trash_operation *op = data;
+  GSList *l;
+
+  for (l = op->files; l; l = l->next)
+    {
+      GFile *file = l->data;
+      GError *error = NULL;
+      gchar *basename;
+      gboolean success;
+
+      basename = g_file_get_basename (file);
+      success = g_file_trash (file, NULL, &error);
+
+      if (!success)
+        {
+          op->error_message =
+            g_strdup_printf (_("Could not move %s to the trash"),
+                             basename ? basename : _("file"));
+          op->error_detail = g_strdup (error ? error->message : _("Unknown error"));
+
+          if (error)
+            g_error_free (error);
+
+          g_free (basename);
+          break;
+        }
+
+      g_free (basename);
+    }
+
+  gdk_threads_add_idle (file_trash_operation_finish_cb, op);
+
+  return NULL;
+}
+
+static void
+trash_selected_file_foreach_cb (GtkTreeModel *model,
+                                GtkTreePath  *path,
+                                GtkTreeIter  *iter,
+                                gpointer      data)
+{
+  struct file_trash_operation *op = data;
+  GFile *file = NULL;
+
+  gtk_tree_model_get (model, iter,
+                      MODEL_COL_FILE, &file,
+                      -1);
+
+  if (file)
+    op->files = g_slist_prepend (op->files, file);
+}
+
+static void
+trash_selected_files (GtkFileChooserDefault *impl)
+{
+  struct file_trash_operation *op;
+#if GLIB_CHECK_VERSION (2, 32, 0)
+  GThread *thread;
+#else
+  GError *error = NULL;
+#endif
+
+  if (impl->operation_mode != OPERATION_MODE_BROWSE ||
+      impl->current_folder == NULL)
+    return;
+
+  op = g_new0 (struct file_trash_operation, 1);
+  op->impl = g_object_ref (impl);
+  op->target_folder = g_object_ref (impl->current_folder);
+
+  current_selection_selected_foreach (impl,
+                                      trash_selected_file_foreach_cb,
+                                      op);
+
+  if (op->files == NULL)
+    {
+      file_trash_operation_free (op);
+      return;
+    }
+
+  op->files = g_slist_reverse (op->files);
+
+#if GLIB_CHECK_VERSION (2, 32, 0)
+  thread = g_thread_new ("gtk-filechooser-trash",
+                         file_trash_operation_thread,
+                         op);
+  g_thread_unref (thread);
+#else
+  if (!g_thread_create (file_trash_operation_thread, op, FALSE, &error))
+    {
+      error_message (impl,
+                     _("Could not move files to the trash"),
+                     error ? error->message : _("Unknown error"));
+
+      if (error)
+        g_error_free (error);
+
+      file_trash_operation_free (op);
+    }
+#endif
+}
+
+static void
+trash_files_cb (GtkMenuItem           *item,
+                GtkFileChooserDefault *impl)
+{
+  trash_selected_files (impl);
 }
 
 struct copy_locations_closure
@@ -6408,6 +6567,15 @@ file_list_build_popup_menu (GtkFileChooserDefault *impl)
   gtk_widget_show (item);
   gtk_menu_shell_append (GTK_MENU_SHELL (impl->browse_files_popup_menu), item);
 
+  item = gtk_image_menu_item_new_with_mnemonic (_("Move to _Trash"));
+  impl->browse_files_popup_menu_trash_item = item;
+  gtk_image_menu_item_set_image (GTK_IMAGE_MENU_ITEM (item),
+                                 gtk_image_new_from_stock (GTK_STOCK_DELETE, GTK_ICON_SIZE_MENU));
+  g_signal_connect (item, "activate",
+                    G_CALLBACK (trash_files_cb), impl);
+  gtk_widget_show (item);
+  gtk_menu_shell_append (GTK_MENU_SHELL (impl->browse_files_popup_menu), item);
+
   item = gtk_separator_menu_item_new ();
   gtk_widget_show (item);
   gtk_menu_shell_append (GTK_MENU_SHELL (impl->browse_files_popup_menu), item);
@@ -6545,6 +6713,11 @@ file_list_update_popup_menu (GtkFileChooserDefault *impl)
                                 impl->operation_mode == OPERATION_MODE_BROWSE &&
                                 selected_count == 1);
     }
+
+  if (impl->browse_files_popup_menu_trash_item)
+    gtk_widget_set_sensitive (impl->browse_files_popup_menu_trash_item,
+                              impl->operation_mode == OPERATION_MODE_BROWSE &&
+                              current_selection_count_selected_rows (impl) > 0);
 
   /* 'Show Hidden Files' */
   g_signal_handlers_block_by_func (impl->browse_files_popup_menu_hidden_files_item,

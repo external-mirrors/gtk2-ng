@@ -200,6 +200,7 @@ struct _GtkFileChooserDefault
   GtkWidget *browse_files_popup_menu_paste_item;
   GtkWidget *browse_files_popup_menu_copy_location_item;
   GtkWidget *browse_files_popup_menu_rename_item;
+  GtkWidget *browse_files_popup_menu_trash_item;
   GtkWidget *browse_files_popup_menu_hidden_files_item;
   GtkWidget *browse_files_popup_menu_preview_panel_item;
   GtkWidget *browse_files_popup_menu_thumbnails_item;
