@@ -4752,6 +4752,7 @@ popup_menu_detach_cb (GtkWidget *attach_widget,
   impl->browse_files_popup_menu_add_shortcut_item = NULL;
   impl->browse_files_popup_menu_copy_item = NULL;
   impl->browse_files_popup_menu_cut_item = NULL;
+  impl->browse_files_popup_menu_paste_item = NULL;
   impl->browse_files_popup_menu_copy_location_item = NULL;
   impl->browse_files_popup_menu_rename_item = NULL;
   impl->browse_files_popup_menu_hidden_files_item = NULL;
@@ -5073,6 +5074,30 @@ cut_files_cb (GtkMenuItem           *item,
               GtkFileChooserDefault *impl)
 {
   copy_or_cut_files_to_clipboard (impl, TRUE);
+}
+
+static gboolean
+file_clipboard_has_file_targets (GtkFileChooserDefault *impl)
+{
+  GtkClipboard *clipboard;
+
+  if (!impl->browse_files_current_view)
+    return FALSE;
+
+  clipboard = gtk_clipboard_get_for_display (gtk_widget_get_display (impl->browse_files_current_view),
+                                             GDK_SELECTION_CLIPBOARD);
+
+  return gtk_clipboard_wait_is_target_available (clipboard,
+                                                 gdk_atom_intern_static_string ("x-special/gnome-copied-files")) ||
+         gtk_clipboard_wait_is_target_available (clipboard,
+                                                 gdk_atom_intern_static_string ("text/uri-list"));
+}
+
+static void
+paste_files_cb (GtkMenuItem           *item,
+                GtkFileChooserDefault *impl)
+{
+  /* File paste is implemented in a later step. */
 }
 
 struct copy_locations_closure
@@ -6025,6 +6050,13 @@ file_list_build_popup_menu (GtkFileChooserDefault *impl)
   gtk_widget_show (item);
   gtk_menu_shell_append (GTK_MENU_SHELL (impl->browse_files_popup_menu), item);
 
+  item = gtk_image_menu_item_new_from_stock (GTK_STOCK_PASTE, NULL);
+  impl->browse_files_popup_menu_paste_item = item;
+  g_signal_connect (item, "activate",
+                    G_CALLBACK (paste_files_cb), impl);
+  gtk_widget_show (item);
+  gtk_menu_shell_append (GTK_MENU_SHELL (impl->browse_files_popup_menu), item);
+
   item = gtk_image_menu_item_new_with_mnemonic (_("_Copy Location"));
   impl->browse_files_popup_menu_copy_location_item = item;
   gtk_image_menu_item_set_image (GTK_IMAGE_MENU_ITEM (item),
@@ -6159,6 +6191,12 @@ file_list_update_popup_menu (GtkFileChooserDefault *impl)
     gtk_widget_set_sensitive (impl->browse_files_popup_menu_cut_item,
                               impl->operation_mode == OPERATION_MODE_BROWSE &&
                               current_selection_count_selected_rows (impl) > 0);
+
+  if (impl->browse_files_popup_menu_paste_item)
+    gtk_widget_set_sensitive (impl->browse_files_popup_menu_paste_item,
+                              impl->operation_mode == OPERATION_MODE_BROWSE &&
+                              impl->current_folder != NULL &&
+                              file_clipboard_has_file_targets (impl));
 
   if (impl->browse_files_popup_menu_copy_location_item)
     gtk_widget_set_sensitive (impl->browse_files_popup_menu_copy_location_item,
