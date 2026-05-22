@@ -13329,11 +13329,29 @@ paste_text_received (GtkClipboard          *clipboard,
 static void
 location_popup_on_paste_handler (GtkFileChooserDefault *impl)
 {
-  GtkClipboard *clipboard = gtk_widget_get_clipboard (GTK_WIDGET (impl),
-		  				      GDK_SELECTION_CLIPBOARD);
+  GtkWidget *toplevel;
+  GtkWidget *current_focus;
+  GtkClipboard *clipboard;
+
+  toplevel = gtk_widget_get_toplevel (GTK_WIDGET (impl));
+
+  if (GTK_IS_WINDOW (toplevel))
+    {
+      current_focus = gtk_window_get_focus (GTK_WINDOW (toplevel));
+
+      if (current_focus == impl->browse_files_tree_view ||
+          current_focus == impl->browse_files_icon_view)
+        {
+          paste_files_cb (NULL, impl);
+          return;
+        }
+    }
+
+  clipboard = gtk_widget_get_clipboard (GTK_WIDGET (impl),
+                                        GDK_SELECTION_CLIPBOARD);
   gtk_clipboard_request_text (clipboard,
-		  	      (GtkClipboardTextReceivedFunc) paste_text_received,
-			      impl);
+                              (GtkClipboardTextReceivedFunc) paste_text_received,
+                              impl);
 }
 
 /* Implementation for GtkFileChooserEmbed::should_respond() */
