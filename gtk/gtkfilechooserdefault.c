@@ -5412,6 +5412,37 @@ file_clipboard_paste_data_add_uris (struct file_clipboard_paste_data *data,
 }
 
 static struct file_clipboard_paste_data *
+file_clipboard_paste_data_from_uris (gchar **uris)
+{
+  struct file_clipboard_paste_data *data;
+  gint i;
+
+  if (!uris || !uris[0])
+    return NULL;
+
+  data = g_new0 (struct file_clipboard_paste_data, 1);
+  data->cut = FALSE;
+
+  for (i = 0; uris[i]; i++)
+    {
+      GFile *file;
+
+      file = g_file_new_for_uri (uris[i]);
+      data->files = g_slist_prepend (data->files, file);
+    }
+
+  if (!data->files)
+    {
+      file_clipboard_paste_data_free (data);
+      return NULL;
+    }
+
+  data->files = g_slist_reverse (data->files);
+
+  return data;
+}
+
+static struct file_clipboard_paste_data *
 file_clipboard_paste_data_from_selection (GtkSelectionData *selection_data,
                                           gboolean          has_action)
 {
@@ -6823,6 +6854,7 @@ file_list_drag_data_received_cb (GtkWidget        *widget,
   gchar **uris;
   char *uri;
   GFile *file;
+  struct file_clipboard_paste_data *paste_data;
 
   impl = GTK_FILE_CHOOSER_DEFAULT (data);
 
@@ -6835,6 +6867,23 @@ file_list_drag_data_received_cb (GtkWidget        *widget,
 
   /* Parse the text/uri-list string, navigate to the first one */
   uris = gtk_selection_data_get_uris (selection_data);
+  if (uris && uris[0] &&
+      impl->operation_mode == OPERATION_MODE_BROWSE &&
+      impl->current_folder)
+    {
+      paste_data = file_clipboard_paste_data_from_uris (uris);
+      if (paste_data)
+        {
+          file_paste_operation_start (impl, paste_data);
+          file_clipboard_paste_data_free (paste_data);
+
+          g_strfreev (uris);
+          g_signal_stop_emission_by_name (widget, "drag-data-received");
+          gtk_drag_finish (context, TRUE, FALSE, time_);
+          return;
+        }
+    }
+
   if (uris && uris[0])
     {
       struct FileListDragData *data;
