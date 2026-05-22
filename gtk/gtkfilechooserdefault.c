@@ -5396,6 +5396,7 @@ struct file_paste_operation
   GFile *target_folder;
   GSList *files;
   gboolean cut;
+  gboolean made_changes;
   gchar *first_destination_name;
   GFile *conflict_source;
   GSList *conflict_remaining_files;
@@ -5480,6 +5481,7 @@ file_paste_operation_finish_cb (gpointer data)
           new_op->impl = g_object_ref (op->impl);
           new_op->target_folder = g_object_ref (op->target_folder);
           new_op->cut = op->cut;
+          new_op->made_changes = op->made_changes;
           new_op->first_destination_name = new_name;
           new_op->files = g_slist_prepend (file_clipboard_file_list_copy (op->conflict_remaining_files),
                                            g_object_ref (op->conflict_source));
@@ -5494,7 +5496,8 @@ file_paste_operation_finish_cb (gpointer data)
   else if (op->error_message)
     error_message (op->impl, op->error_message, op->error_detail);
 
-  if (op->impl->current_folder &&
+  if (op->made_changes &&
+      op->impl->current_folder &&
       g_file_equal (op->impl->current_folder, op->target_folder))
     change_folder_and_display_error (op->impl, op->target_folder, FALSE);
 
@@ -5568,6 +5571,8 @@ file_paste_operation_thread (gpointer data)
           g_free (basename);
           break;
         }
+
+      op->made_changes = TRUE;
 
       g_free (basename);
       first = FALSE;
