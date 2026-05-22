@@ -275,6 +275,7 @@ struct _GtkFileChooserDefault
    */
   GSList *thumbnail_queue;
   GHashTable *thumbnail_queued_files;
+  GHashTable *file_clipboard_cut_files;
   GCancellable *thumbnail_cancellable;
   guint thumbnail_queue_idle_id;
   guint thumbnail_generation_serial;
