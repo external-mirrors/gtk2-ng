@@ -291,6 +291,13 @@ static void     gtk_file_chooser_default_get_property (GObject               *ob
 						       GParamSpec            *pspec);
 static void     gtk_file_chooser_default_dispose      (GObject               *object);
 static void     rename_clear_state                    (GtkFileChooserDefault *impl);
+static void     rename_selected_file                   (GtkFileChooserDefault *impl);
+static void     copy_files_cb                          (GtkMenuItem           *item,
+                                                        GtkFileChooserDefault *impl);
+static void     cut_files_cb                           (GtkMenuItem           *item,
+                                                        GtkFileChooserDefault *impl);
+static void     paste_files_cb                         (GtkMenuItem           *item,
+                                                        GtkFileChooserDefault *impl);
 static void     gtk_file_chooser_default_show_all       (GtkWidget             *widget);
 static void     gtk_file_chooser_default_realize        (GtkWidget             *widget);
 static void     gtk_file_chooser_default_map            (GtkWidget             *widget);
@@ -4794,6 +4801,34 @@ browse_files_key_press_event_cb (GtkWidget   *widget,
   GtkFileChooserDefault *impl;
 
   impl = (GtkFileChooserDefault *) data;
+
+  if ((event->state & gtk_accelerator_get_default_mod_mask ()) == GDK_CONTROL_MASK)
+    {
+      switch (event->keyval)
+        {
+        case GDK_KEY_c:
+          copy_files_cb (NULL, impl);
+          return TRUE;
+
+        case GDK_KEY_x:
+          cut_files_cb (NULL, impl);
+          return TRUE;
+
+        case GDK_KEY_v:
+          paste_files_cb (NULL, impl);
+          return TRUE;
+
+        default:
+          break;
+        }
+    }
+
+  if (event->keyval == GDK_KEY_F2 &&
+      (event->state & gtk_accelerator_get_default_mod_mask ()) == 0)
+    {
+      rename_selected_file (impl);
+      return TRUE;
+    }
 
   if ((event->keyval == GDK_KEY_slash
        || event->keyval == GDK_KEY_KP_Divide
