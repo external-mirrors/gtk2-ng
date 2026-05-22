@@ -2743,7 +2743,7 @@ msgstr "_Aufsteigend"
 #: ../gtk/gtkstock.c:427
 msgctxt "Stock label"
 msgid "_Descending"
-msgstr "_Absteigend"
+msgstr "A_bsteigend"
 
 #: ../gtk/gtkstock.c:428
 msgctxt "Stock label"
@@ -6086,3 +6086,95 @@ msgstr ""
 
 #~ msgid "X"
 #~ msgstr "X"
+
+#: gtk/gtkfilechooserdefault.c
+msgid "A file named \"%s\" already exists."
+msgstr "Eine Datei namens „%s“ existiert bereits."
+
+#: gtk/gtkfilechooserdefault.c
+msgid "Choose a new name for the pasted file."
+msgstr "Neuen Namen für die eingefügte Datei wählen."
+
+#: gtk/gtkfilechooserdefault.c
+msgid "New name:"
+msgstr "Neuer Name:"
+
+#: gtk/gtkfilechooserdefault.c
+msgid "Open _Containing Folder"
+msgstr "_Dateipfad öffnen"
+
+#: gtk/gtkfilechooserdefault.c
+msgid "Could not paste files"
+msgstr "Dateien konnten nicht eingefügt werden"
+
+#: gtk/gtkfilechooserdefault.c
+msgid "Could not move %s"
+msgstr "%s konnte nicht verschoben werden"
+
+#: gtk/gtkfilechooserdefault.c
+msgid "Could not copy %s"
+msgstr "%s konnte nicht kopiert werden"
+
+#: gtk/gtkfilechooserdefault.c
+msgid "Could not move %s to the trash"
+msgstr "%s konnte nicht in den Papierkorb verschoben werden"
+
+#: gtk/gtkfilechooserdefault.c
+msgid "Could not move files to the trash"
+msgstr "Dateien konnten nicht in den Papierkorb verschoben werden"
+
+#: gtk/gtkfilechooserdefault.c
+msgid "_Copy Location"
+msgstr "_Pfad kopieren"
+
+#: gtk/gtkfilechooserdefault.c
+msgid "_Rename..."
+msgstr "_Umbenennen …"
+
+#: gtk/gtkfilechooserdefault.c
+msgid "Move to _Trash"
+msgstr "In den _Papierkorb verschieben"
+
+#: gtk/gtkfilechooserdefault.c
+msgid "Show _Preview Panel"
+msgstr "_Vorschauleiste anzeigen"
+
+#: gtk/gtkfilechooserdefault.c
+msgid "Show _Thumbnails"
+msgstr "_Vorschaubilder anzeigen"
+
+#: gtk/gtkfilechooserdefault.c
+msgid "List View"
+msgstr "Listenansicht"
+
+#: gtk/gtkfilechooserdefault.c
+msgid "Icon View"
+msgstr "Symbolansicht"
+
+#: gtk/gtkfilechooserdefault.c
+msgid "Compact View"
+msgstr "Kompaktansicht"
+
+#: gtk/gtkfilechooserdefault.c
+msgid "Show Preview Panel"
+msgstr "Vorschauleiste anzeigen"
+
+#: gtk/gtkfilechooserdefault.c
+msgid "Arrange Items"
+msgstr "Objekte anordnen"
+
+#: gtk/gtkfilechooserdefault.c
+msgid "Arrange _Items"
+msgstr "_Objekte anordnen"
+
+#: gtk/gtkfilechooserdefault.c
+msgid "By _Name"
+msgstr "Nach _Name"
+
+#: gtk/gtkfilechooserdefault.c
+msgid "By _Size"
+msgstr "Nach _Größe"
+
+#: gtk/gtkfilechooserdefault.c
+msgid "By _Modification Date"
+msgstr "Nach _Änderungsdatum"
