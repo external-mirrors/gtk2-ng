@@ -5764,16 +5764,17 @@ file_paste_operation_thread (gpointer data)
 
 static void
 file_paste_operation_start (GtkFileChooserDefault            *impl,
-                            struct file_clipboard_paste_data *paste_data)
+                            struct file_clipboard_paste_data *paste_data,
+                            GFile                            *target_folder)
 {
   struct file_paste_operation *op;
 
-  if (impl->current_folder == NULL || paste_data == NULL || paste_data->files == NULL)
+  if (target_folder == NULL || paste_data == NULL || paste_data->files == NULL)
     return;
 
   op = g_new0 (struct file_paste_operation, 1);
   op->impl = g_object_ref (impl);
-  op->target_folder = g_object_ref (impl->current_folder);
+  op->target_folder = g_object_ref (target_folder);
   op->files = paste_data->files;
   op->cut = paste_data->cut;
 
@@ -5782,6 +5783,7 @@ file_paste_operation_start (GtkFileChooserDefault            *impl,
   if (!file_paste_operation_start_thread (op))
     file_paste_operation_free (op);
 }
+
 
 static void
 paste_files_cb (GtkMenuItem           *item,
@@ -5793,7 +5795,7 @@ paste_files_cb (GtkMenuItem           *item,
   if (data == NULL)
     return;
 
-  file_paste_operation_start (impl, data);
+  file_paste_operation_start (impl, data, impl->current_folder);
   file_clipboard_paste_data_free (data);
 }
 
@@ -6843,6 +6845,61 @@ out:
   g_object_unref (cancellable);
 }
 
+static GFile *
+file_list_get_drop_target_folder (GtkFileChooserDefault *impl,
+                                  GtkWidget             *widget,
+                                  gint                   x,
+                                  gint                   y)
+{
+  GtkTreeModel *model = NULL;
+  GtkTreePath *path = NULL;
+  GtkTreeIter iter;
+  GFile *file = NULL;
+  gboolean is_folder = FALSE;
+  gboolean is_sensitive = FALSE;
+
+  if (widget == impl->browse_files_tree_view)
+    {
+      if (!gtk_tree_view_get_path_at_pos (GTK_TREE_VIEW (widget), x, y,
+                                          &path, NULL, NULL, NULL))
+        return NULL;
+
+      model = gtk_tree_view_get_model (GTK_TREE_VIEW (widget));
+    }
+  else if (widget == impl->browse_files_icon_view)
+    {
+      path = gtk_icon_view_get_path_at_pos (GTK_ICON_VIEW (widget), x, y);
+      if (!path)
+        return NULL;
+
+      model = gtk_icon_view_get_model (GTK_ICON_VIEW (widget));
+    }
+  else
+    return NULL;
+
+  if (!model || !gtk_tree_model_get_iter (model, &iter, path))
+    {
+      gtk_tree_path_free (path);
+      return NULL;
+    }
+
+  gtk_tree_model_get (model, &iter,
+                      MODEL_COL_FILE, &file,
+                      MODEL_COL_IS_FOLDER, &is_folder,
+                      MODEL_COL_IS_SENSITIVE, &is_sensitive,
+                      -1);
+
+  gtk_tree_path_free (path);
+
+  if (file && is_folder && is_sensitive)
+    return file;
+
+  if (file)
+    g_object_unref (file);
+
+  return NULL;
+}
+
 static void
 file_list_drag_data_received_cb (GtkWidget        *widget,
                                  GdkDragContext   *context,
@@ -6858,14 +6915,26 @@ file_list_drag_data_received_cb (GtkWidget        *widget,
   char *uri;
   GFile *file;
   struct file_clipboard_paste_data *paste_data;
+  GFile *target_folder = NULL;
+  gboolean internal_drag = FALSE;
 
   impl = GTK_FILE_CHOOSER_DEFAULT (data);
 
-  /* Allow only drags from other widgets; see bug #533891. */
+  /*
+   * Historically, bug #533891 disabled drops from the file list into itself.
+   * Keep that protection for drops onto empty space or regular files, but
+   * allow the useful case of dropping selected files onto a real folder.
+   */
   if (gtk_drag_get_source_widget (context) == widget)
     {
-      g_signal_stop_emission_by_name (widget, "drag-data-received");
-      return;
+      internal_drag = TRUE;
+      target_folder = file_list_get_drop_target_folder (impl, widget, x, y);
+
+      if (!target_folder)
+        {
+          g_signal_stop_emission_by_name (widget, "drag-data-received");
+          return;
+        }
     }
 
   /* Parse the text/uri-list string, navigate to the first one */
@@ -6877,7 +6946,16 @@ file_list_drag_data_received_cb (GtkWidget        *widget,
       paste_data = file_clipboard_paste_data_from_uris (uris);
       if (paste_data)
         {
-          file_paste_operation_start (impl, paste_data);
+          if (!target_folder)
+            target_folder = file_list_get_drop_target_folder (impl, widget, x, y);
+
+          if (internal_drag)
+            paste_data->cut = TRUE;
+
+          file_paste_operation_start (impl, paste_data,
+                                      target_folder ? target_folder : impl->current_folder);
+          if (target_folder)
+            g_object_unref (target_folder);
           file_clipboard_paste_data_free (paste_data);
 
           g_strfreev (uris);
