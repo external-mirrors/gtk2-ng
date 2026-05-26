@@ -208,6 +208,7 @@ enum {
   MODEL_COL_NAME_COLLATED,
   MODEL_COL_IS_FOLDER,
   MODEL_COL_IS_SENSITIVE,
+  MODEL_COL_IS_HIDDEN,
   MODEL_COL_LIST_PIXBUF,
   MODEL_COL_ICON_PIXBUF,
   MODEL_COL_SIZE_TEXT,
@@ -226,6 +227,7 @@ enum {
 	G_TYPE_STRING,		  /* MODEL_COL_NAME_COLLATED */	\
 	G_TYPE_BOOLEAN,		  /* MODEL_COL_IS_FOLDER */	\
 	G_TYPE_BOOLEAN,		  /* MODEL_COL_IS_SENSITIVE */	\
+        G_TYPE_BOOLEAN,           /* MODEL_COL_IS_HIDDEN */     \
 	GDK_TYPE_PIXBUF,	  /* MODEL_COL_LIST_PIXBUF */	\
 	GDK_TYPE_PIXBUF,	  /* MODEL_COL_ICON_PIXBUF */	\
 	G_TYPE_STRING,		  /* MODEL_COL_SIZE_TEXT */	\
@@ -5100,23 +5102,24 @@ file_clipboard_icon_cell_data_func (GtkCellLayout   *cell_layout,
   GtkFileChooserDefault *impl = data;
   GFile *file = NULL;
   gboolean is_sensitive = TRUE;
+  gboolean is_hidden = FALSE;
   gboolean is_cut;
 
   gtk_tree_model_get (model, iter,
                       MODEL_COL_FILE, &file,
                       MODEL_COL_IS_SENSITIVE, &is_sensitive,
+                      MODEL_COL_IS_HIDDEN, &is_hidden,
                       -1);
 
   is_cut = file_clipboard_file_is_cut (impl, file);
 
   /*
-   * Match common file-manager feedback for cut files: dim only the icon.
-   * The row remains selectable and activatable; text, size and mtime stay
-   * normally readable. Hidden-file dimming can be added here later as a
-   * separate visual state.
+   * Match common file-manager feedback for cut and hidden files: dim only
+   * the icon. The row remains selectable and activatable; text, size and
+   * mtime stay normally readable.
    */
   g_object_set (renderer,
-                "sensitive", is_sensitive && !is_cut,
+                "sensitive", is_sensitive && !is_cut && !is_hidden,
                 NULL);
 
   if (file)
@@ -11807,6 +11810,23 @@ file_system_model_set (GtkFileSystemModel *model,
         }
       else
         g_value_set_boolean (value, TRUE);
+      break;
+    case MODEL_COL_IS_HIDDEN:
+      if (info)
+        {
+          gboolean is_hidden = FALSE;
+          gboolean is_backup = FALSE;
+
+          if (g_file_info_has_attribute (info, G_FILE_ATTRIBUTE_STANDARD_IS_HIDDEN))
+            is_hidden = g_file_info_get_is_hidden (info);
+
+          if (g_file_info_has_attribute (info, G_FILE_ATTRIBUTE_STANDARD_IS_BACKUP))
+            is_backup = g_file_info_get_attribute_boolean (info, G_FILE_ATTRIBUTE_STANDARD_IS_BACKUP);
+
+          g_value_set_boolean (value, is_hidden || is_backup);
+        }
+      else
+        g_value_set_boolean (value, FALSE);
       break;
     case MODEL_COL_LIST_PIXBUF:
     case MODEL_COL_ICON_PIXBUF:
