@@ -8891,6 +8891,26 @@ location_mode_set (GtkFileChooserDefault *impl,
 }
 
 static void
+location_set_current_folder_text (GtkFileChooserDefault *impl,
+                                  gboolean               select_text)
+{
+  gchar *path;
+
+  if (!impl->location_entry || !impl->current_folder)
+    return;
+
+  path = g_file_get_parse_name (impl->current_folder);
+  gtk_entry_set_text (GTK_ENTRY (impl->location_entry), path);
+
+  if (select_text)
+    gtk_editable_select_region (GTK_EDITABLE (impl->location_entry), 0, -1);
+  else
+    gtk_editable_set_position (GTK_EDITABLE (impl->location_entry), -1);
+
+  g_free (path);
+}
+
+static void
 location_toggle_popup_handler (GtkFileChooserDefault *impl)
 {
   /* when in search or recent files mode, we are not showing the
@@ -8907,6 +8927,7 @@ location_toggle_popup_handler (GtkFileChooserDefault *impl)
   if (impl->location_mode == LOCATION_MODE_PATH_BAR)
     {
       location_mode_set (impl, LOCATION_MODE_FILENAME_ENTRY, TRUE);
+        location_set_current_folder_text (impl, TRUE);
     }
   else if (impl->location_mode == LOCATION_MODE_FILENAME_ENTRY)
     {
@@ -12474,6 +12495,10 @@ update_current_folder_get_info_cb (GCancellable *cancellable,
 
       if (data->clear_entry)
         gtk_entry_set_text (GTK_ENTRY (impl->location_entry), "");
+        else if ((impl->action == GTK_FILE_CHOOSER_ACTION_OPEN ||
+                  impl->action == GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER) &&
+                 impl->location_mode == LOCATION_MODE_FILENAME_ENTRY)
+          location_set_current_folder_text (impl, FALSE);
     }
 
   /* Create a new list model.  This is slightly evil; we store the result value
