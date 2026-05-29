@@ -1570,6 +1570,27 @@ thumbnail_worker_start (GtkFileChooserDefault *impl,
 }
 
 static gboolean
+thumbnail_queue_file_still_needed (GtkFileChooserDefault *impl,
+                                   GFile                 *file)
+{
+  GtkFileSystemModel *model;
+  GtkTreeIter iter;
+  GFileInfo *info;
+
+  if (!impl->current_model || !GTK_IS_FILE_SYSTEM_MODEL (impl->current_model))
+    return FALSE;
+
+  model = GTK_FILE_SYSTEM_MODEL (impl->current_model);
+
+  if (!_gtk_file_system_model_get_iter_for_file (model, &iter, file))
+    return FALSE;
+
+  info = _gtk_file_system_model_get_info (model, &iter);
+
+  return thumbnail_queue_should_enqueue (impl, file, info);
+}
+
+static gboolean
 thumbnail_queue_idle_cb (gpointer data)
 {
   GtkFileChooserDefault *impl = data;
@@ -1587,6 +1608,17 @@ thumbnail_queue_idle_cb (gpointer data)
   if (file == NULL)
     {
       impl->thumbnail_worker_running = FALSE;
+      return FALSE;
+    }
+
+  if (!thumbnail_queue_file_still_needed (impl, file))
+    {
+      g_object_unref (file);
+      impl->thumbnail_worker_running = FALSE;
+
+      if (impl->thumbnail_queue)
+        thumbnail_queue_schedule (impl);
+
       return FALSE;
     }
 
