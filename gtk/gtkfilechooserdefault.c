@@ -894,6 +894,48 @@ pending_select_files_add (GtkFileChooserDefault *impl,
     g_slist_prepend (impl->pending_select_files, g_object_ref (file));
 }
 
+
+static void
+thumbnail_standard_icon_cache_clear (GtkFileChooserDefault *impl)
+{
+  if (impl->thumbnail_standard_icon_pixbuf)
+    {
+      g_object_unref (impl->thumbnail_standard_icon_pixbuf);
+      impl->thumbnail_standard_icon_pixbuf = NULL;
+    }
+
+  impl->thumbnail_standard_icon_size = 0;
+}
+
+static GdkPixbuf *
+thumbnail_standard_icon_cache_get (GtkFileChooserDefault *impl,
+                                   GFileInfo             *info,
+                                   gint                   icon_size)
+{
+  GFileInfo *icon_info;
+  GdkPixbuf *pixbuf;
+
+  if (impl->thumbnail_standard_icon_pixbuf &&
+      impl->thumbnail_standard_icon_size == icon_size)
+    return g_object_ref (impl->thumbnail_standard_icon_pixbuf);
+
+  thumbnail_standard_icon_cache_clear (impl);
+
+  icon_info = g_file_info_dup (info);
+  g_file_info_remove_attribute (icon_info, G_FILE_ATTRIBUTE_THUMBNAIL_PATH);
+
+  pixbuf = _gtk_file_info_render_icon (icon_info, GTK_WIDGET (impl), icon_size);
+  g_object_unref (icon_info);
+
+  if (pixbuf == NULL)
+    return NULL;
+
+  impl->thumbnail_standard_icon_pixbuf = g_object_ref (pixbuf);
+  impl->thumbnail_standard_icon_size = icon_size;
+
+  return pixbuf;
+}
+
 static void
 thumbnail_queue_clear (GtkFileChooserDefault *impl)
 {
@@ -1741,6 +1783,7 @@ gtk_file_chooser_default_finalize (GObject *object)
   icon_view_scale_remove_timeout (impl);
 
   thumbnail_queue_clear (impl);
+  thumbnail_standard_icon_cache_clear (impl);
 
   if (impl->file_clipboard_cut_files)
     {
@@ -11221,6 +11264,7 @@ gtk_file_chooser_default_style_set (GtkWidget *widget,
   profile_start ("start", NULL);
 
   impl = GTK_FILE_CHOOSER_DEFAULT (widget);
+  thumbnail_standard_icon_cache_clear (impl);
 
   profile_msg ("    parent class style_set start", NULL);
   GTK_WIDGET_CLASS (_gtk_file_chooser_default_parent_class)->style_set (widget, previous_style);
@@ -12198,18 +12242,13 @@ file_system_model_render_icon (GtkFileChooserDefault *impl,
   if (impl->show_thumbnails &&
       g_file_info_has_attribute (info, G_FILE_ATTRIBUTE_THUMBNAIL_PATH))
     {
-      icon_info = g_file_info_dup (info);
-      g_file_info_remove_attribute (icon_info, G_FILE_ATTRIBUTE_THUMBNAIL_PATH);
-
-      pixbuf = _gtk_file_info_render_icon (icon_info, GTK_WIDGET (impl), icon_size);
+      pixbuf = thumbnail_standard_icon_cache_get (impl, info, icon_size);
 
       if (thumbnail_debug_enabled ())
         g_debug ("GtkFileChooser thumbnail: render-standard-icon: icon-size=%d pixbuf=%dx%d",
                  icon_size,
                  pixbuf ? gdk_pixbuf_get_width (pixbuf) : 0,
                  pixbuf ? gdk_pixbuf_get_height (pixbuf) : 0);
-
-      g_object_unref (icon_info);
 
       return pixbuf;
     }

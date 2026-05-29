@@ -281,6 +281,8 @@ struct _GtkFileChooserDefault
   guint thumbnail_queue_idle_id;
   guint thumbnail_generation_serial;
   guint thumbnail_worker_running : 1;
+  GdkPixbuf *thumbnail_standard_icon_pixbuf;
+  gint thumbnail_standard_icon_size;
 
   GtkWidget *location_button;
   GtkWidget *location_entry_box;
