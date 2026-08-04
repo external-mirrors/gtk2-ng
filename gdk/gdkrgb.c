@@ -2706,7 +2706,7 @@ gdk_rgb_convert_4_pack (GdkRgbInfo *image_info, GdkImage *image,
 	  obptr++;
 	  x++;
 	}
-      while (x < width)
+      while (x + 1 < width)
        {
          r = *bp2++;
          g = *bp2++;
@@ -2717,9 +2717,6 @@ gdk_rgb_convert_4_pack (GdkRgbInfo *image_info, GdkImage *image,
 	   (((b + dith) & 0x100) >> 8);
          pix0 = (colorcube_d[ix]);
 	 x++;
-	 if (x == width)
-	   pix1 = (*obptr & 0x0F);
-	 else
 	   {
 	     r = *bp2++;
 	     g = *bp2++;
@@ -2733,6 +2730,18 @@ gdk_rgb_convert_4_pack (GdkRgbInfo *image_info, GdkImage *image,
 	   }
          *obptr++ = (pix0 << 4) | pix1;
        }
+      if (x < width)
+	{
+	  r = *bp2++;
+	  g = *bp2++;
+	  b = *bp2++;
+	  dith = (dmp[(x_align + x) & (DM_WIDTH - 1)] << 2) | 3;
+	  ix = (((r + dith) & 0x100) >> 2) |
+	    (((g + 258 - dith) & 0x100) >> 5) |
+	    (((b + dith) & 0x100) >> 8);
+	  pix0 = (colorcube_d[ix]);
+	  *obptr = (pix0 << 4) | (*obptr & 0x0F);
+	}
       bptr += rowstride;
       obuf += bpl;
     }
