@@ -2697,7 +2697,7 @@ gdk_rgb_convert_4_pack (GdkRgbInfo *image_info, GdkImage *image,
 	  r = *bp2++;
 	  g = *bp2++;
 	  b = *bp2++;
-	  dith = (dmp[(x_align + x + 1) & (DM_WIDTH - 1)] << 2) | 3;
+	  dith = (dmp[(x_align + x) & (DM_WIDTH - 1)] << 2) | 3;
 	  ix = (((r + dith) & 0x100) >> 2) |
 	    (((g + 258 - dith) & 0x100) >> 5) |
 	    (((b + dith) & 0x100) >> 8);
@@ -2724,7 +2724,7 @@ gdk_rgb_convert_4_pack (GdkRgbInfo *image_info, GdkImage *image,
 	     r = *bp2++;
 	     g = *bp2++;
 	     b = *bp2++;
-	     dith = (dmp[(x_align + x + 1) & (DM_WIDTH - 1)] << 2) | 3;
+	     dith = (dmp[(x_align + x) & (DM_WIDTH - 1)] << 2) | 3;
 	     ix = (((r + dith) & 0x100) >> 2) |
 	       (((g + 258 - dith) & 0x100) >> 5) |
 	       (((b + dith) & 0x100) >> 8);
