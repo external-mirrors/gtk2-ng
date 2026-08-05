@@ -145,6 +145,7 @@ gdk_c_sources =                 \
 	gdkrectangle.c		\
 	gdkregion-generic.c	\
 	gdkrgb.c		\
+	gdkrgb16.c		\
 	gdkscreen.c		\
 	gdkselection.c		\
 	gdkvisual.c		\

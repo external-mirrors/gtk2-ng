@@ -147,6 +147,48 @@ gboolean     gdk_rgb_colormap_ditherable (GdkColormap *cmap);
 #endif
 #endif /* GDK_DISABLE_DEPRECATED */
 
+void        gdk_draw_rgb_48_image           (GdkDrawable   *drawable,
+                                               GdkGC         *gc,
+                                               gint           x,
+                                               gint           y,
+                                               gint           width,
+                                               gint           height,
+                                               GdkRgbDither   dith,
+                                               const guint16 *rgb_buf,
+                                               gint           rowstride);
+void        gdk_draw_rgb_48_image_dithalign (GdkDrawable   *drawable,
+                                               GdkGC         *gc,
+                                               gint           x,
+                                               gint           y,
+                                               gint           width,
+                                               gint           height,
+                                               GdkRgbDither   dith,
+                                               const guint16 *rgb_buf,
+                                               gint           rowstride,
+                                               gint           xdith,
+                                               gint           ydith);
+void        gdk_draw_rgbx_64_image          (GdkDrawable   *drawable,
+                                               GdkGC         *gc,
+                                               gint           x,
+                                               gint           y,
+                                               gint           width,
+                                               gint           height,
+                                               GdkRgbDither   dith,
+                                               const guint16 *rgbx_buf,
+                                               gint           rowstride);
+void        gdk_draw_rgbx_64_image_dithalign
+                                              (GdkDrawable   *drawable,
+                                               GdkGC         *gc,
+                                               gint           x,
+                                               gint           y,
+                                               gint           width,
+                                               gint           height,
+                                               GdkRgbDither   dith,
+                                               const guint16 *rgbx_buf,
+                                               gint           rowstride,
+                                               gint           xdith,
+                                               gint           ydith);
+
 G_END_DECLS
 
 

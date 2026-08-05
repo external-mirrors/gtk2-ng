@@ -335,6 +335,10 @@ gdk_draw_indexed_image
 gdk_draw_gray_image
 gdk_draw_rgb_32_image
 gdk_draw_rgb_32_image_dithalign
+gdk_draw_rgb_48_image
+gdk_draw_rgb_48_image_dithalign
+gdk_draw_rgbx_64_image
+gdk_draw_rgbx_64_image_dithalign
 GdkRgbDither
 
 <SUBSECTION>

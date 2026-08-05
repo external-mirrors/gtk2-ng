@@ -1118,6 +1118,15 @@ gdk_draw_rgb_image_dithalign
 #endif
 #endif
 
+#if IN_HEADER(__GDK_RGB_H__)
+#if IN_FILE(__GDK_RGB16_C__)
+gdk_draw_rgb_48_image
+gdk_draw_rgb_48_image_dithalign
+gdk_draw_rgbx_64_image
+gdk_draw_rgbx_64_image_dithalign
+#endif
+#endif
+
 #if IN_HEADER(__GDK_SCREEN_H__)
 #if IN_FILE(__GDK_SCREEN_C__)
 gdk_screen_get_type G_GNUC_CONST

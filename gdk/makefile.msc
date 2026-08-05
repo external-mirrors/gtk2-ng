@@ -92,6 +92,7 @@ gdk_OBJECTS = \
 	gdkrectangle.obj \
 	gdkregion-generic.obj \
 	gdkrgb.obj \
+	gdkrgb16.obj \
 	gdkscreen.obj \
 	gdkselection.obj \
 	gdkvisual.obj \
