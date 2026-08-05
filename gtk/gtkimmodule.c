@@ -309,11 +309,186 @@ add_builtin_module (const gchar             *module_name,
   return module;
 }
 
+/*
+ * Keep IM module parsing independent of Pango's deprecated helpers.
+ */
+
+/*
+ * Use unlocked input for the privately owned module-cache stream.
+ */
+#if defined(HAVE_GETC_UNLOCKED)
+#define GTK_IM_MODULE_GETC(stream) getc_unlocked (stream)
+#elif defined(HAVE__GETC_NOLOCK)
+#define GTK_IM_MODULE_GETC(stream) _getc_nolock (stream)
+#else
+#define GTK_IM_MODULE_GETC(stream) getc (stream)
+#endif
+
+static gchar *
+gtk_im_module_scan_string (const gchar **pos)
+{
+  const gchar *p;
+  const gchar *q;
+  gchar *result;
+  gchar *out;
+  gsize len;
+
+  p = *pos;
+
+  while (g_ascii_isspace (*p))
+    p++;
+
+  if (*p != '"')
+    return NULL;
+
+  p++;
+  q = p;
+  len = 0;
+
+  while (*q && *q != '"')
+    {
+      if (*q == '\\')
+        {
+          q++;
+
+          if (!*q)
+            return NULL;
+        }
+
+      q++;
+      len++;
+    }
+
+  if (*q != '"')
+    return NULL;
+
+  result = g_malloc (len + 1);
+  out = result;
+
+  while (p < q)
+    {
+      gchar c;
+
+      c = *p++;
+
+      if (c == '\\')
+        {
+          c = *p++;
+
+          switch (c)
+            {
+            case 'b': c = '\b'; break;
+            case 'f': c = '\f'; break;
+            case 'n': c = '\n'; break;
+            case 'r': c = '\r'; break;
+            case 't': c = '\t'; break;
+            case 'v': c = '\v'; break;
+            default:             break;
+            }
+        }
+
+      *out++ = c;
+    }
+
+  *out = '\0';
+  *pos = q + 1;
+
+  return result;
+}
+
+static gboolean
+gtk_im_module_skip_space (const gchar **pos)
+{
+  while (g_ascii_isspace (**pos))
+    (*pos)++;
+
+  return **pos != '\0';
+}
+
+static gint
+gtk_im_module_read_line (FILE    *stream,
+                         GString *str)
+{
+  gboolean escaped;
+  gboolean comment;
+  gint n_read;
+  gint lines;
+  gint c;
+  gint next_c;
+
+  escaped = FALSE;
+  comment = FALSE;
+  n_read = 0;
+  lines = 1;
+
+  g_string_truncate (str, 0);
+
+  while (TRUE)
+    {
+      c = GTK_IM_MODULE_GETC (stream);
+
+      if (c == EOF)
+        {
+          if (escaped)
+            g_string_append_c (str, '\\');
+
+          break;
+        }
+
+      n_read++;
+
+      if (c == '\r' || c == '\n')
+        {
+          next_c = GTK_IM_MODULE_GETC (stream);
+
+          if (next_c != EOF &&
+              !((c == '\r' && next_c == '\n') ||
+                (c == '\n' && next_c == '\r')))
+            ungetc (next_c, stream);
+
+          if (escaped)
+            {
+              escaped = FALSE;
+              lines++;
+              continue;
+            }
+
+          break;
+        }
+
+      if (escaped)
+        {
+          escaped = FALSE;
+
+          if (c == '#')
+            g_string_append_c (str, '#');
+          else
+            {
+              g_string_append_c (str, '\\');
+              g_string_append_c (str, c);
+            }
+        }
+      else if (!comment)
+        {
+          if (c == '#')
+            comment = TRUE;
+          else if (c == '\\')
+            escaped = TRUE;
+          else
+            g_string_append_c (str, c);
+        }
+    }
+
+
+  return n_read > 0 ? lines : 0;
+}
+
+#undef GTK_IM_MODULE_GETC
+
 static void
 gtk_im_module_initialize (void)
 {
   GString *line_buf = g_string_new (NULL);
-  GString *tmp_buf = g_string_new (NULL);
   gchar *filename = gtk_rc_get_im_module_file();
   FILE *file;
   gboolean have_error = FALSE;
@@ -387,18 +562,17 @@ gtk_im_module_initialize (void)
        * we allow no file at all.
        */
       g_string_free (line_buf, TRUE);
-      g_string_free (tmp_buf, TRUE);
       g_free (filename);
       return;
     }
 
-  while (!have_error && pango_read_line (file, line_buf))
+  while (!have_error && gtk_im_module_read_line (file, line_buf))
     {
       const char *p;
 
       p = line_buf->str;
 
-      if (!pango_skip_space (&p))
+      if (!gtk_im_module_skip_space (&p))
 	{
 	  /* Blank line marking the end of a module
 	   */
@@ -413,61 +587,62 @@ gtk_im_module_initialize (void)
 	}
 
       if (!module)
-	{
-	  /* Read a module location
-	   */
-	  module = g_object_new (GTK_TYPE_IM_MODULE, NULL);
+        {
+          /* Read a module location
+           */
+          module = g_object_new (GTK_TYPE_IM_MODULE, NULL);
+          module->path = gtk_im_module_scan_string (&p);
 
-	  if (!pango_scan_string (&p, tmp_buf) ||
-	      pango_skip_space (&p))
-	    {
-	      g_warning ("Error parsing context info in '%s'\n  %s",
-			 filename, line_buf->str);
-	      have_error = TRUE;
-	    }
+          if (!module->path || gtk_im_module_skip_space (&p))
+            {
+              g_warning ("Error parsing context info in '%s'\n  %s",
+                         filename, line_buf->str);
+              have_error = TRUE;
+              continue;
+            }
 
-	  module->path = g_strdup (tmp_buf->str);
 #ifdef G_OS_WIN32
-	  correct_libdir_prefix (&module->path);
+          correct_libdir_prefix (&module->path);
 #endif
-	  g_type_module_set_name (G_TYPE_MODULE (module), module->path);
-	}
+          g_type_module_set_name (G_TYPE_MODULE (module), module->path);
+        }
       else
 	{
 	  GtkIMContextInfo *info = g_new0 (GtkIMContextInfo, 1);
 
 	  /* Read information about a context type
 	   */
-	  if (!pango_scan_string (&p, tmp_buf))
-	    goto context_error;
-	  info->context_id = g_strdup (tmp_buf->str);
+          info->context_id = gtk_im_module_scan_string (&p);
+          if (!info->context_id)
+            goto context_error;
 
-	  if (!pango_scan_string (&p, tmp_buf))
-	    goto context_error;
-	  info->context_name = g_strdup (tmp_buf->str);
+          info->context_name = gtk_im_module_scan_string (&p);
+          if (!info->context_name)
+            goto context_error;
 
-	  if (!pango_scan_string (&p, tmp_buf))
-	    goto context_error;
-	  info->domain = g_strdup (tmp_buf->str);
+          info->domain = gtk_im_module_scan_string (&p);
+          if (!info->domain)
+            goto context_error;
 
-	  if (!pango_scan_string (&p, tmp_buf))
-	    goto context_error;
-	  info->domain_dirname = g_strdup (tmp_buf->str);
+          info->domain_dirname = gtk_im_module_scan_string (&p);
+          if (!info->domain_dirname)
+            goto context_error;
 #ifdef G_OS_WIN32
 	  correct_localedir_prefix ((char **) &info->domain_dirname);
 #endif
 
-	  if (!pango_scan_string (&p, tmp_buf))
-	    goto context_error;
-	  info->default_locales = g_strdup (tmp_buf->str);
+          info->default_locales = gtk_im_module_scan_string (&p);
+          if (!info->default_locales)
+            goto context_error;
 
-	  if (pango_skip_space (&p))
+	  if (gtk_im_module_skip_space (&p))
 	    goto context_error;
 
 	  infos = g_slist_prepend (infos, info);
 	  continue;
 
 	context_error:
+	  free_info (info);
 	  g_warning ("Error parsing context info in '%s'\n  %s",
 		     filename, line_buf->str);
 	  have_error = TRUE;
@@ -491,7 +666,6 @@ gtk_im_module_initialize (void)
 
   fclose (file);
   g_string_free (line_buf, TRUE);
-  g_string_free (tmp_buf, TRUE);
   g_free (filename);
 }
 
