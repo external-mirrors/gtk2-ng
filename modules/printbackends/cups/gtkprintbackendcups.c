@@ -489,6 +489,44 @@ cups_free_print_stream_data (CupsPrintStreamData *data)
   g_free (data);
 }
 
+
+static http_t *
+gtk_cups_backend_http_connect (const char *host,
+                               int         port)
+{
+#ifdef HAVE_HTTPCONNECT2
+  return httpConnect2 (host,
+                       port,
+                       NULL,
+                       AF_UNSPEC,
+                       HTTP_ENCRYPT_IF_REQUESTED,
+                       1,
+                       30000,
+                       NULL);
+#else
+  return httpConnect (host, port);
+#endif
+}
+
+static http_t *
+gtk_cups_backend_http_connect_encrypt (const char        *host,
+                                       int                port,
+                                       http_encryption_t  encryption)
+{
+#ifdef HAVE_HTTPCONNECT2
+  return httpConnect2 (host,
+                       port,
+                       NULL,
+                       AF_UNSPEC,
+                       encryption,
+                       1,
+                       30000,
+                       NULL);
+#else
+  return httpConnectEncrypt (host, port, encryption);
+#endif
+}
+
 static void
 cups_print_cb (GtkPrintBackendCups *print_backend,
                GtkCupsResult       *result,
@@ -636,7 +674,9 @@ gtk_print_backend_cups_print_stream (GtkPrintBackend         *print_backend,
     {
       http_t *http;
 
-      http = httpConnect (cups_printer->hostname, cups_printer->port);
+      http = gtk_cups_backend_http_connect (
+        cups_printer->hostname,
+        cups_printer->port);
       if (http)
         {
           request = gtk_cups_request_new_with_username (http,
@@ -2555,7 +2595,7 @@ cups_request_avahi_printer_info (const gchar         *printer_uri,
   AvahiService   *service;
   http_t         *http;
 
-  http = httpConnect (host, port);
+  http = gtk_cups_backend_http_connect (host, port);
   if (http)
     {
       service = (AvahiService *) g_new0 (AvahiService, 1);
@@ -3438,7 +3478,7 @@ cups_request_ppd (GtkPrinter *printer)
         }
     }
 
-  http = httpConnectEncrypt (cups_printer->hostname,
+  http = gtk_cups_backend_http_connect_encrypt (cups_printer->hostname,
 			     cups_printer->port,
 			     cupsEncryption ());
 
