@@ -21,6 +21,7 @@
 
 #include <gtk/gtk.h>
 #include "gailscalebutton.h"
+#include "gailvalue.h"
 #include "gailadjustment.h"
 #include "gail-private-macros.h"
 
@@ -64,6 +65,24 @@ static void	gail_scale_button_get_minimum_increment (AtkValue       *obj,
                                                          GValue         *value);
 static gboolean	gail_scale_button_set_current_value     (AtkValue       *obj,
                                                          const GValue   *value);
+
+#ifdef HAVE_ATK_VALUE_2_12
+#define GAIL_SCALE_BUTTON_ADJUSTMENT(obj)                               \
+  (GTK_ACCESSIBLE (obj)->widget != NULL                                 \
+   ? gtk_scale_button_get_adjustment (                                  \
+       GTK_SCALE_BUTTON (GTK_ACCESSIBLE (obj)->widget)) : NULL)
+
+GAIL_DEFINE_ADJUSTMENT_VALUE_READERS (
+  gail_scale_button, GAIL_SCALE_BUTTON_ADJUSTMENT (obj),
+  gtk_scale_button_get_value (
+    GTK_SCALE_BUTTON (GTK_ACCESSIBLE (obj)->widget)),
+  adjustment->upper)
+GAIL_DEFINE_ADJUSTMENT_VALUE_INCREMENT (
+  gail_scale_button, GAIL_SCALE_BUTTON_ADJUSTMENT (obj),
+  adjustment->step_increment)
+GAIL_DEFINE_WIDGET_VALUE_SETTER (
+  gail_scale_button, GTK_SCALE_BUTTON, gtk_scale_button_set_value, value)
+#endif
 
 G_DEFINE_TYPE_WITH_CODE (GailScaleButton, gail_scale_button, GAIL_TYPE_BUTTON,
                          G_IMPLEMENT_INTERFACE (ATK_TYPE_ACTION, atk_action_interface_init)
@@ -181,6 +200,12 @@ atk_value_interface_init (AtkValueIface *iface)
   iface->get_minimum_value = gail_scale_button_get_minimum_value;
   iface->get_minimum_increment = gail_scale_button_get_minimum_increment;
   iface->set_current_value = gail_scale_button_set_current_value;
+#ifdef HAVE_ATK_VALUE_2_12
+  iface->get_value_and_text = gail_scale_button_get_value_and_text;
+  iface->get_range = gail_scale_button_get_range;
+  iface->get_increment = gail_scale_button_get_increment;
+  iface->set_value = gail_scale_button_set_value;
+#endif
 }
 
 static void
@@ -295,5 +320,3 @@ gail_scale_button_notify_gtk (GObject    *obj,
       GAIL_WIDGET_CLASS (gail_scale_button_parent_class)->notify_gtk (obj, pspec);
     }
 }
-
-

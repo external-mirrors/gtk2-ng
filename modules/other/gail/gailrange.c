@@ -23,6 +23,7 @@
 #include <gtk/gtk.h>
 #include <gdk/gdkkeysyms.h>
 #include "gailrange.h"
+#include "gailvalue.h"
 #include "gailadjustment.h"
 #include "gail-private-macros.h"
 
@@ -69,6 +70,28 @@ static const gchar* gail_range_action_get_name  (AtkAction    *action,
 static gboolean   gail_range_set_description  (AtkAction       *action,
                                               gint            i,
                                               const gchar     *desc);
+
+#ifdef HAVE_ATK_VALUE_2_12
+#define GAIL_RANGE_ADJUSTMENT(obj)                                      \
+  (GTK_ACCESSIBLE (obj)->widget != NULL                                 \
+   ? GAIL_VALUE_ADJUSTMENT (GAIL_RANGE (obj)->adjustment) : NULL)
+#define GAIL_RANGE_UPPER(obj, adjustment)                               \
+  (gtk_range_get_restrict_to_fill_level (                               \
+     GTK_RANGE (GTK_ACCESSIBLE (obj)->widget))                           \
+   ? MIN ((adjustment)->upper - (adjustment)->page_size,                \
+          gtk_range_get_fill_level (                                    \
+            GTK_RANGE (GTK_ACCESSIBLE (obj)->widget)))                   \
+   : (adjustment)->upper - (adjustment)->page_size)
+
+GAIL_DEFINE_ADJUSTMENT_VALUE_READERS (
+  gail_range, GAIL_RANGE_ADJUSTMENT (obj), adjustment->value,
+  GAIL_RANGE_UPPER (obj, adjustment))
+GAIL_DEFINE_ADJUSTMENT_VALUE_INCREMENT (
+  gail_range, GAIL_RANGE_ADJUSTMENT (obj),
+  GAIL_VALUE_MINIMUM_INCREMENT (adjustment))
+GAIL_DEFINE_WIDGET_VALUE_SETTER (
+  gail_range, GTK_RANGE, gtk_range_set_value, value)
+#endif
 
 G_DEFINE_TYPE_WITH_CODE (GailRange, gail_range, GAIL_TYPE_WIDGET,
                          G_IMPLEMENT_INTERFACE (ATK_TYPE_ACTION, atk_action_interface_init)
@@ -163,6 +186,12 @@ atk_value_interface_init (AtkValueIface *iface)
   iface->get_minimum_value = gail_range_get_minimum_value;
   iface->get_minimum_increment = gail_range_get_minimum_increment;
   iface->set_current_value = gail_range_set_current_value;
+#ifdef HAVE_ATK_VALUE_2_12
+  iface->get_value_and_text = gail_range_get_value_and_text;
+  iface->get_range = gail_range_get_range;
+  iface->get_increment = gail_range_get_increment;
+  iface->set_value = gail_range_set_value;
+#endif
 }
 
 static void
@@ -180,7 +209,7 @@ gail_range_get_current_value (AtkValue		*obj,
      */
     return;
 
-  atk_value_get_current_value (ATK_VALUE (range->adjustment), value);
+  gail_adjustment_get_current_value (ATK_VALUE (range->adjustment), value);
 }
 
 static void
@@ -201,7 +230,7 @@ gail_range_get_maximum_value (AtkValue		*obj,
      */
     return;
 
-  atk_value_get_maximum_value (ATK_VALUE (range->adjustment), value);
+  gail_adjustment_get_maximum_value (ATK_VALUE (range->adjustment), value);
 
   gtk_range = GTK_RANGE (gtk_accessible_get_widget (GTK_ACCESSIBLE (range)));
   g_return_if_fail (gtk_range);
@@ -231,7 +260,7 @@ gail_range_get_minimum_value (AtkValue		*obj,
      */
     return;
 
-  atk_value_get_minimum_value (ATK_VALUE (range->adjustment), value);
+  gail_adjustment_get_minimum_value (ATK_VALUE (range->adjustment), value);
 }
 
 static void
@@ -248,7 +277,7 @@ gail_range_get_minimum_increment (AtkValue *obj, GValue *value)
      */
     return;
 
-  atk_value_get_minimum_increment (ATK_VALUE (range->adjustment), value);
+  gail_adjustment_get_minimum_increment (ATK_VALUE (range->adjustment), value);
 }
 
 static gboolean	 gail_range_set_current_value (AtkValue		*obj,
@@ -519,5 +548,3 @@ gail_range_set_description (AtkAction      *action,
   else
    return FALSE;
 }
-
-

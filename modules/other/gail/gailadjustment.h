@@ -50,6 +50,22 @@ struct _GailAdjustmentClass
 
 AtkObject *gail_adjustment_new (GtkAdjustment *adjustment);
 
+G_GNUC_INTERNAL void
+gail_adjustment_get_current_value (AtkValue *obj,
+                                   GValue   *value);
+G_GNUC_INTERNAL void
+gail_adjustment_get_maximum_value (AtkValue *obj,
+                                   GValue   *value);
+G_GNUC_INTERNAL void
+gail_adjustment_get_minimum_value (AtkValue *obj,
+                                   GValue   *value);
+G_GNUC_INTERNAL void
+gail_adjustment_get_minimum_increment (AtkValue *obj,
+                                       GValue   *value);
+G_GNUC_INTERNAL gboolean
+gail_adjustment_set_current_value (AtkValue     *obj,
+                                   const GValue *value);
+
 G_END_DECLS
 
 #endif /* __GAIL_ADJUSTMENT_H__ */

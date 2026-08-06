@@ -22,6 +22,7 @@
 #include <string.h>
 #include <gtk/gtk.h>
 #include "gailpaned.h"
+#include "gailvalue.h"
 
 static void         gail_paned_class_init          (GailPanedClass *klass);
 
@@ -43,6 +44,35 @@ static void         gail_paned_get_minimum_value   (AtkValue       *obj,
                                                     GValue         *value);
 static gboolean     gail_paned_set_current_value   (AtkValue       *obj,
                                                     const GValue   *value);
+
+#ifdef HAVE_ATK_VALUE_2_12
+static void
+gail_paned_get_value_and_text (AtkValue *obj, gdouble *value, gchar **text)
+{
+  GtkWidget *widget = GTK_ACCESSIBLE (obj)->widget;
+
+  if (text != NULL)
+    *text = NULL;
+  if (value != NULL)
+    *value = widget != NULL
+           ? gtk_paned_get_position (GTK_PANED (widget)) : 0.0;
+}
+
+static AtkRange *
+gail_paned_get_range (AtkValue *obj)
+{
+  GtkWidget *widget = GTK_ACCESSIBLE (obj)->widget;
+  GtkPaned *paned;
+
+  if (widget == NULL)
+    return NULL;
+  paned = GTK_PANED (widget);
+  return atk_range_new (paned->min_position, paned->max_position, NULL);
+}
+
+GAIL_DEFINE_WIDGET_VALUE_SETTER (
+  gail_paned, GTK_PANED, gtk_paned_set_position, (gint) value)
+#endif
 
 G_DEFINE_TYPE_WITH_CODE (GailPaned, gail_paned, GAIL_TYPE_CONTAINER,
                          G_IMPLEMENT_INTERFACE (ATK_TYPE_VALUE, atk_value_interface_init))
@@ -112,6 +142,11 @@ atk_value_interface_init (AtkValueIface *iface)
   iface->get_maximum_value = gail_paned_get_maximum_value;
   iface->get_minimum_value = gail_paned_get_minimum_value;
   iface->set_current_value = gail_paned_set_current_value;
+#ifdef HAVE_ATK_VALUE_2_12
+  iface->get_value_and_text = gail_paned_get_value_and_text;
+  iface->get_range = gail_paned_get_range;
+  iface->set_value = gail_paned_set_value;
+#endif
 }
 
 static void

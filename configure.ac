@@ -399,6 +399,11 @@ PKG_CHECK_MODULES(BASE_DEPENDENCIES,
    gdk-pixbuf-2.0 >= gdk_pixbuf_required_version dnl
    fribidi >= fribidi_required_version])
 
+PKG_CHECK_EXISTS([atk >= 2.12],
+  [AC_DEFINE([HAVE_ATK_VALUE_2_12], [1],
+             [Define if ATK provides the 2.12 AtkValue interface])])
+
+
 ## In addition to checking that cairo is present, we also need to
 ## check that the correct cairo backend is there. E.g. if the GDK
 ## target is win32 we need the cairo-win32 backend and so on.

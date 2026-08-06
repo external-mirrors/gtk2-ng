@@ -26,6 +26,7 @@
 #include <gtk/gtk.h>
 
 #include "gailprogressbar.h"
+#include "gailvalue.h"
 #include "gailadjustment.h"
 
 static void	 gail_progress_bar_class_init        (GailProgressBarClass *klass);
@@ -49,6 +50,13 @@ static void	 gail_progress_bar_get_minimum_value (AtkValue       *obj,
                                            	      GValue         *value);
 static void      gail_progress_bar_value_changed     (GtkAdjustment  *adjustment,
                                                       gpointer       data);
+
+#ifdef HAVE_ATK_VALUE_2_12
+GAIL_DEFINE_ADJUSTMENT_VALUE_READERS (
+  gail_progress_bar,
+  GAIL_VALUE_ADJUSTMENT (GAIL_PROGRESS_BAR (obj)->adjustment),
+  adjustment->value, adjustment->upper)
+#endif
 
 G_DEFINE_TYPE_WITH_CODE (GailProgressBar, gail_progress_bar, GAIL_TYPE_WIDGET,
                          G_IMPLEMENT_INTERFACE (ATK_TYPE_VALUE, atk_value_interface_init))
@@ -108,6 +116,10 @@ atk_value_interface_init (AtkValueIface *iface)
   iface->get_current_value = gail_progress_bar_get_current_value;
   iface->get_maximum_value = gail_progress_bar_get_maximum_value;
   iface->get_minimum_value = gail_progress_bar_get_minimum_value;
+#ifdef HAVE_ATK_VALUE_2_12
+  iface->get_value_and_text = gail_progress_bar_get_value_and_text;
+  iface->get_range = gail_progress_bar_get_range;
+#endif
 }
 
 static void
@@ -125,7 +137,7 @@ gail_progress_bar_get_current_value (AtkValue   *obj,
      */
     return;
 
-  atk_value_get_current_value (ATK_VALUE (progress_bar->adjustment), value);
+  gail_adjustment_get_current_value (ATK_VALUE (progress_bar->adjustment), value);
 }
 
 static void
@@ -143,7 +155,7 @@ gail_progress_bar_get_maximum_value (AtkValue   *obj,
      */
     return;
 
-  atk_value_get_maximum_value (ATK_VALUE (progress_bar->adjustment), value);
+  gail_adjustment_get_maximum_value (ATK_VALUE (progress_bar->adjustment), value);
 }
 
 static void
@@ -161,7 +173,7 @@ gail_progress_bar_get_minimum_value (AtkValue    *obj,
      */
     return;
 
-  atk_value_get_minimum_value (ATK_VALUE (progress_bar->adjustment), value);
+  gail_adjustment_get_minimum_value (ATK_VALUE (progress_bar->adjustment), value);
 }
 
 static void

@@ -22,6 +22,7 @@
 #include <string.h>
 #include <gtk/gtk.h>
 #include "gailspinbutton.h"
+#include "gailvalue.h"
 #include "gailadjustment.h"
 #include "gail-private-macros.h"
 
@@ -48,6 +49,19 @@ static gboolean  gail_spin_button_set_current_value (AtkValue       *obj,
                                                      const GValue   *value);
 static void      gail_spin_button_value_changed     (GtkAdjustment  *adjustment,
                                                      gpointer       data);
+
+#ifdef HAVE_ATK_VALUE_2_12
+GAIL_DEFINE_ADJUSTMENT_VALUE_READERS (
+  gail_spin_button,
+  GAIL_VALUE_ADJUSTMENT (GAIL_SPIN_BUTTON (obj)->adjustment),
+  adjustment->value, adjustment->upper)
+GAIL_DEFINE_ADJUSTMENT_VALUE_INCREMENT (
+  gail_spin_button,
+  GAIL_VALUE_ADJUSTMENT (GAIL_SPIN_BUTTON (obj)->adjustment),
+  GAIL_VALUE_MINIMUM_INCREMENT (adjustment))
+GAIL_DEFINE_WIDGET_VALUE_SETTER (
+  gail_spin_button, GTK_SPIN_BUTTON, gtk_spin_button_set_value, value)
+#endif
 
 G_DEFINE_TYPE_WITH_CODE (GailSpinButton, gail_spin_button, GAIL_TYPE_ENTRY,
                          G_IMPLEMENT_INTERFACE (ATK_TYPE_VALUE, atk_value_interface_init))
@@ -110,6 +124,12 @@ atk_value_interface_init (AtkValueIface *iface)
   iface->get_minimum_value = gail_spin_button_get_minimum_value;
   iface->get_minimum_increment = gail_spin_button_get_minimum_increment;
   iface->set_current_value = gail_spin_button_set_current_value;
+#ifdef HAVE_ATK_VALUE_2_12
+  iface->get_value_and_text = gail_spin_button_get_value_and_text;
+  iface->get_range = gail_spin_button_get_range;
+  iface->get_increment = gail_spin_button_get_increment;
+  iface->set_value = gail_spin_button_set_value;
+#endif
 }
 
 static void
@@ -127,7 +147,7 @@ gail_spin_button_get_current_value (AtkValue       *obj,
      */
     return;
 
-  atk_value_get_current_value (ATK_VALUE (spin_button->adjustment), value);
+  gail_adjustment_get_current_value (ATK_VALUE (spin_button->adjustment), value);
 }
 
 static void
@@ -145,7 +165,7 @@ gail_spin_button_get_maximum_value (AtkValue       *obj,
      */
     return;
 
-  atk_value_get_maximum_value (ATK_VALUE (spin_button->adjustment), value);
+  gail_adjustment_get_maximum_value (ATK_VALUE (spin_button->adjustment), value);
 }
 
 static void
@@ -163,7 +183,7 @@ gail_spin_button_get_minimum_value (AtkValue       *obj,
      */
     return;
 
-  atk_value_get_minimum_value (ATK_VALUE (spin_button->adjustment), value);
+  gail_adjustment_get_minimum_value (ATK_VALUE (spin_button->adjustment), value);
 }
 
 static void
@@ -180,7 +200,7 @@ gail_spin_button_get_minimum_increment (AtkValue *obj, GValue *value)
      */
     return;
 
-  atk_value_get_minimum_increment (ATK_VALUE (spin_button->adjustment), value);
+  gail_adjustment_get_minimum_increment (ATK_VALUE (spin_button->adjustment), value);
 }
 
 static gboolean
@@ -198,7 +218,7 @@ gail_spin_button_set_current_value (AtkValue       *obj,
      */
     return FALSE;
 
-  return atk_value_set_current_value (ATK_VALUE (spin_button->adjustment), value);
+  return gail_adjustment_set_current_value (ATK_VALUE (spin_button->adjustment), value);
 }
 
 static void
@@ -264,4 +284,3 @@ gail_spin_button_value_changed (GtkAdjustment    *adjustment,
 
   g_object_notify (G_OBJECT (spin_button), "accessible-value");
 }
-

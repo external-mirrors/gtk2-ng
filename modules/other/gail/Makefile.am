@@ -72,6 +72,7 @@ libgailincludedir=$(includedir)/gail-1.0/gail
 
 gail_private_h_sources =		\
 	gail.h				\
+	gailvalue.h			\
 	gailadjustment.h		\
 	gailarrow.h			\
 	gailbooleancell.h		\

@@ -22,6 +22,7 @@
 #include <string.h>
 #include <gtk/gtk.h>
 #include "gailadjustment.h"
+#include "gailvalue.h"
 
 static void	 gail_adjustment_class_init        (GailAdjustmentClass *klass);
 
@@ -32,16 +33,25 @@ static void	 gail_adjustment_real_initialize   (AtkObject	        *obj,
 
 static void	 atk_value_interface_init          (AtkValueIface       *iface);
 
-static void	 gail_adjustment_get_current_value (AtkValue            *obj,
-                                                    GValue              *value);
-static void	 gail_adjustment_get_maximum_value (AtkValue            *obj,
-                                                    GValue              *value);
-static void	 gail_adjustment_get_minimum_value (AtkValue            *obj,
-                                                    GValue              *value);
-static void	 gail_adjustment_get_minimum_increment (AtkValue        *obj,
-                                                    GValue              *value);
-static gboolean	 gail_adjustment_set_current_value (AtkValue            *obj,
-                                                    const GValue        *value);
+
+#ifdef HAVE_ATK_VALUE_2_12
+GAIL_DEFINE_ADJUSTMENT_VALUE_READERS (
+  gail_adjustment, GAIL_ADJUSTMENT (obj)->adjustment,
+  adjustment->value, adjustment->upper)
+GAIL_DEFINE_ADJUSTMENT_VALUE_INCREMENT (
+  gail_adjustment, GAIL_ADJUSTMENT (obj)->adjustment,
+  GAIL_VALUE_MINIMUM_INCREMENT (adjustment))
+
+static void
+gail_adjustment_set_value (AtkValue *obj, gdouble value)
+{
+  GtkAdjustment *adjustment;
+
+  adjustment = GAIL_ADJUSTMENT (obj)->adjustment;
+  if (adjustment != NULL)
+    gtk_adjustment_set_value (adjustment, value);
+}
+#endif
 
 static void      gail_adjustment_destroyed         (GtkAdjustment       *adjustment,
                                                     GailAdjustment      *gail_adjustment);
@@ -105,9 +115,15 @@ atk_value_interface_init (AtkValueIface *iface)
   iface->get_minimum_value = gail_adjustment_get_minimum_value;
   iface->get_minimum_increment = gail_adjustment_get_minimum_increment;
   iface->set_current_value = gail_adjustment_set_current_value;
+#ifdef HAVE_ATK_VALUE_2_12
+  iface->get_value_and_text = gail_adjustment_get_value_and_text;
+  iface->get_range = gail_adjustment_get_range;
+  iface->get_increment = gail_adjustment_get_increment;
+  iface->set_value = gail_adjustment_set_value;
+#endif
 }
 
-static void
+void
 gail_adjustment_get_current_value (AtkValue             *obj,
                                    GValue               *value)
 {
@@ -127,7 +143,7 @@ gail_adjustment_get_current_value (AtkValue             *obj,
   g_value_set_double (value,current_value);
 }
 
-static void
+void
 gail_adjustment_get_maximum_value (AtkValue             *obj,
                                    GValue               *value)
 {
@@ -147,7 +163,7 @@ gail_adjustment_get_maximum_value (AtkValue             *obj,
   g_value_set_double (value, maximum_value);
 }
 
-static void
+void
 gail_adjustment_get_minimum_value (AtkValue             *obj,
                                    GValue               *value)
 {
@@ -167,48 +183,20 @@ gail_adjustment_get_minimum_value (AtkValue             *obj,
   g_value_set_double (value, minimum_value);
 }
 
-static void
-gail_adjustment_get_minimum_increment (AtkValue        *obj,
-                                       GValue          *value)
+void
+gail_adjustment_get_minimum_increment (AtkValue *obj, GValue *value)
 {
-  GtkAdjustment* adjustment;
-  gdouble minimum_increment;
+  GtkAdjustment *adjustment = GAIL_ADJUSTMENT (obj)->adjustment;
 
-  adjustment = GAIL_ADJUSTMENT (obj)->adjustment;
   if (adjustment == NULL)
-  {
-    /* State is defunct */
     return;
-  }
 
-  if (adjustment->step_increment != 0 &&
-      adjustment->page_increment != 0)
-    {
-      if (ABS (adjustment->step_increment) < ABS (adjustment->page_increment))
-        minimum_increment = adjustment->step_increment;
-      else
-        minimum_increment = adjustment->page_increment;
-    }
-  else if (adjustment->step_increment == 0 &&
-           adjustment->page_increment == 0)
-    {
-      minimum_increment = 0;
-    }
-  else if (adjustment->step_increment == 0)
-    {
-      minimum_increment = adjustment->page_increment;
-    }
-  else
-    {
-      minimum_increment = adjustment->step_increment;
-    }
-
-  memset (value,  0, sizeof (GValue));
+  memset (value, 0, sizeof (GValue));
   g_value_init (value, G_TYPE_DOUBLE);
-  g_value_set_double (value, minimum_increment);
+  g_value_set_double (value, GAIL_VALUE_MINIMUM_INCREMENT (adjustment));
 }
 
-static gboolean
+gboolean
 gail_adjustment_set_current_value (AtkValue             *obj,
                                    const GValue         *value)
 {
