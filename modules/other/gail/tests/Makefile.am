@@ -12,6 +12,8 @@ module_LTLIBRARIES = \
 	libferret.la
 endif
 
+noinst_HEADERS = testvalue.h
+
 noinst_LTLIBRARIES = 		\
 	libtestaction.la	\
 	libtestbutton.la	\
