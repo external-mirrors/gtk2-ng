@@ -134,6 +134,13 @@ const gchar *_gtk_get_data_prefix ();
 
 #endif /* G_OS_WIN32 */
 
+#ifdef ENABLE_NLS
+G_GNUC_INTERNAL
+const gchar *_gtk_font_style_name_translate (const gchar *name);
+#else
+#define _gtk_font_style_name_translate(name) (name)
+#endif
+
 gboolean _gtk_fnmatch (const char *pattern,
 		       const char *string,
 		       gboolean    no_leading_period);

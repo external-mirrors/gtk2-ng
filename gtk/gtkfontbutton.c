@@ -889,7 +889,8 @@ gtk_font_button_update_font_info (GtkFontButton *font_button)
   if (style == NULL || !g_ascii_strcasecmp (style, "Regular"))
     family_style = g_strdup (family);
   else
-    family_style = g_strdup_printf ("%s %s", family, style);
+    family_style = g_strdup_printf ("%s %s", family,
+                                    _gtk_font_style_name_translate (style));
 
   gtk_label_set_text (GTK_LABEL (font_button->priv->font_label), family_style);
 
